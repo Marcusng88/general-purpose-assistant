@@ -1,0 +1,852 @@
+"use client";
+
+import { useCallback, useEffect, useRef, useState } from "react";
+import MessageBubble, {
+  type Message,
+  type Step,
+  type ToolCall,
+} from "./MessageBubble";
+
+/* ── Constants ──────────────────────────────────────────────── */
+
+const BACKEND_URL = "/api";
+const THREAD_KEY = "gpa_thread_id";
+
+/* ── Helpers ────────────────────────────────────────────────── */
+
+function newId() {
+  return Math.random().toString(36).slice(2, 10);
+}
+
+/* ── Types ──────────────────────────────────────────────────── */
+
+/** A single entry in the thread's checkpoint history (time travel). */
+type HistoryEntry = {
+  checkpointId: string;
+  createdAt: string;
+  messageCount: number;
+  next: string[];
+};
+
+/**
+ * Unified shape of every SSE data packet from the backend.
+ * All fields are optional — switch on `type` to narrow.
+ */
+type SSEData = {
+  type: string;
+  // token / reasoning / subagent_token
+  content?: string;
+  agent?: string;
+  // thread metadata
+  thread_id?: string;
+  checkpoint_id?: string;
+  // tool events
+  tool?: string;
+  tool_call_id?: string;
+  args?: Record<string, unknown>;
+  result?: string;
+  // HITL
+  value?: {
+    tool?: string;
+    args?: Record<string, unknown>;
+    description?: string;
+  };
+  // structured output / generative UI
+  data?: unknown;
+  component?: string;
+  props?: Record<string, unknown>;
+  // error
+  message?: string;
+};
+
+/* ── Component ──────────────────────────────────────────────── */
+
+export default function ChatInterface() {
+  /* ── state ── */
+  const [messages, setMessages] = useState<Message[]>([]);
+  const [input, setInput] = useState("");
+  const [threadId, setThreadId] = useState<string | null>(null);
+  const [isStreaming, setIsStreaming] = useState(false);
+  const [hasInterrupt, setHasInterrupt] = useState(false);
+  const [threadHistory, setThreadHistory] = useState<HistoryEntry[]>([]);
+  const [showHistory, setShowHistory] = useState(false);
+  // Message queue — messages sent while a stream is in progress
+  const [queuedCount, setQueuedCount] = useState(0);
+
+  /* ── refs ── */
+  const bottomRef = useRef<HTMLDivElement>(null);
+  const textareaRef = useRef<HTMLTextAreaElement>(null);
+  /** ID of the assistant message currently being streamed into */
+  const assistantIdRef = useRef<string>("");
+  /** Current threadId without needing a dep in callbacks */
+  const threadIdRef = useRef<string | null>(null);
+  /** Whether a stream is active (avoids stale closure in callbacks) */
+  const isStreamingRef = useRef(false);
+  /** Queue of messages to send after the current stream ends */
+  const messageQueueRef = useRef<string[]>([]);
+
+  /* ── bootstrap: restore thread from localStorage ── */
+  useEffect(() => {
+    const saved = localStorage.getItem(THREAD_KEY);
+    if (saved) setThreadId(saved);
+  }, []);
+
+  /* ── keep threadId ref + localStorage in sync ── */
+  useEffect(() => {
+    threadIdRef.current = threadId;
+    if (threadId) localStorage.setItem(THREAD_KEY, threadId);
+  }, [threadId]);
+
+  /* ── auto-scroll on new content ── */
+  useEffect(() => {
+    bottomRef.current?.scrollIntoView({ behavior: "smooth" });
+  }, [messages]);
+
+  /* ─────────────────────────────────────────────────────────────
+     processSSEStream — shared parser used by /chat and /resume
+  ───────────────────────────────────────────────────────────── */
+  const processSSEStream = useCallback(
+    async (response: Response, assistantId: string) => {
+      if (!response.body) return;
+      const reader = response.body.getReader();
+      const decoder = new TextDecoder();
+      let buffer = "";
+
+      while (true) {
+        const { done, value } = await reader.read();
+        if (done) break;
+
+        buffer += decoder.decode(value, { stream: true });
+        // SSE events are separated by double newline
+        const parts = buffer.split("\n\n");
+        buffer = parts.pop() ?? "";
+
+        for (const part of parts) {
+          const line = part.trim();
+          if (!line.startsWith("data: ")) continue;
+
+          let data: SSEData;
+          try {
+            data = JSON.parse(line.slice(6));
+          } catch {
+            continue;
+          }
+
+          switch (data.type) {
+            /* ── Overview: resolve the live thread id ── */
+            case "thread_id":
+              if (data.thread_id) setThreadId(data.thread_id);
+              break;
+
+            /* ── Markdown message: main assistant text tokens ── */
+            case "token":
+              if (data.content) {
+                setMessages((prev) =>
+                  prev.map((m) =>
+                    m.id === assistantId
+                      ? { ...m, content: m.content + data.content }
+                      : m
+                  )
+                );
+              }
+              break;
+
+            /* ── Reasoning tokens: thinking / extended reasoning ── */
+            case "reasoning":
+              if (data.content) {
+                setMessages((prev) =>
+                  prev.map((m) =>
+                    m.id === assistantId
+                      ? {
+                          ...m,
+                          reasoning: (m.reasoning ?? "") + data.content,
+                          isReasoning: true,
+                        }
+                      : m
+                  )
+                );
+              }
+              break;
+
+            /* ── Subagent step tokens (join / rejoin streams) ── */
+            case "subagent_token":
+              if (data.content && data.agent) {
+                const agentName = data.agent;
+                setMessages((prev) =>
+                  prev.map((m) => {
+                    if (m.id !== assistantId) return m;
+                    const steps: Step[] = m.steps ?? [];
+                    const last = steps[steps.length - 1];
+                    if (last && last.agent === agentName) {
+                      return {
+                        ...m,
+                        steps: [
+                          ...steps.slice(0, -1),
+                          {
+                            agent: agentName,
+                            content: last.content + data.content!,
+                          },
+                        ],
+                      };
+                    }
+                    return {
+                      ...m,
+                      steps: [
+                        ...steps,
+                        { agent: agentName, content: data.content! },
+                      ],
+                    };
+                  })
+                );
+              }
+              break;
+
+            /* ── Tool calling: tool started ── */
+            case "tool_start":
+              if (data.tool) {
+                const newCall: ToolCall = {
+                  name: data.tool,
+                  tool_call_id:
+                    data.tool_call_id ?? data.tool + "_" + newId(),
+                  args: data.args ?? {},
+                  state: "running",
+                };
+                setMessages((prev) =>
+                  prev.map((m) =>
+                    m.id === assistantId
+                      ? { ...m, toolCalls: [...(m.toolCalls ?? []), newCall] }
+                      : m
+                  )
+                );
+              }
+              break;
+
+            /* ── Tool calling: tool completed ── */
+            case "tool_end":
+              if (data.tool) {
+                setMessages((prev) =>
+                  prev.map((m) => {
+                    if (m.id !== assistantId) return m;
+                    let updated = false;
+                    const newCalls = [...(m.toolCalls ?? [])]
+                      .reverse()
+                      .map((tc) => {
+                        if (
+                          !updated &&
+                          tc.name === data.tool &&
+                          tc.state === "running"
+                        ) {
+                          updated = true;
+                          return {
+                            ...tc,
+                            state: "completed" as const,
+                            result: data.result,
+                          };
+                        }
+                        return tc;
+                      })
+                      .reverse();
+                    return { ...m, toolCalls: newCalls };
+                  })
+                );
+              }
+              break;
+
+            /* ── Human-in-the-loop: interrupt for approval ── */
+            case "interrupt":
+              if (data.value) {
+                setHasInterrupt(true);
+                setMessages((prev) =>
+                  prev.map((m) =>
+                    m.id === assistantId
+                      ? { ...m, interrupt: data.value, isStreaming: false }
+                      : m
+                  )
+                );
+              }
+              break;
+
+            /* ── Structured output card ── */
+            case "structured_output":
+              if (data.data !== undefined) {
+                setMessages((prev) =>
+                  prev.map((m) =>
+                    m.id === assistantId
+                      ? { ...m, structuredOutput: data.data }
+                      : m
+                  )
+                );
+              }
+              break;
+
+            /* ── Time travel: checkpoint emitted after each run ── */
+            case "checkpoint":
+              if (data.checkpoint_id) {
+                setMessages((prev) =>
+                  prev.map((m) =>
+                    m.id === assistantId
+                      ? { ...m, checkpointId: data.checkpoint_id }
+                      : m
+                  )
+                );
+              }
+              break;
+
+            /* ── Generative UI: custom component from agent ── */
+            case "ui":
+              // The agent can push arbitrary UI cards via custom events.
+              // We store them in structuredOutput so the same card renders.
+              if (data.props !== undefined) {
+                setMessages((prev) =>
+                  prev.map((m) =>
+                    m.id === assistantId
+                      ? {
+                          ...m,
+                          structuredOutput: {
+                            _component: data.component,
+                            ...data.props,
+                          },
+                        }
+                      : m
+                  )
+                );
+              }
+              break;
+
+            /* ── Error ── */
+            case "error":
+              setMessages((prev) =>
+                prev.map((m) =>
+                  m.id === assistantId
+                    ? {
+                        ...m,
+                        content: `⚠ ${data.message}`,
+                        isStreaming: false,
+                        isReasoning: false,
+                      }
+                    : m
+                )
+              );
+              break;
+
+            /* ── Done: stream finished ── */
+            case "done":
+              setMessages((prev) =>
+                prev.map((m) =>
+                  m.id === assistantId
+                    ? { ...m, isStreaming: false, isReasoning: false }
+                    : m
+                )
+              );
+              break;
+          }
+        }
+      }
+    },
+    []
+  );
+
+  /* ─────────────────────────────────────────────────────────────
+     sendMessage — main send function (also handles queued msgs)
+  ───────────────────────────────────────────────────────────── */
+  const sendMessage = useCallback(
+    async (
+      text: string,
+      opts?: { checkpointId?: string; skipQueue?: boolean }
+    ) => {
+      if (!text.trim()) return;
+
+      // Message queues: buffer if a stream is already running
+      if (isStreamingRef.current && !opts?.skipQueue) {
+        messageQueueRef.current.push(text);
+        setQueuedCount(messageQueueRef.current.length);
+        return;
+      }
+
+      isStreamingRef.current = true;
+      setIsStreaming(true);
+
+      const tid = threadIdRef.current;
+
+      // Add user message
+      const userMsg: Message = { id: newId(), role: "user", content: text };
+      setMessages((prev) => [...prev, userMsg]);
+
+      // Placeholder assistant message
+      const assistantId = newId();
+      assistantIdRef.current = assistantId;
+      setMessages((prev) => [
+        ...prev,
+        { id: assistantId, role: "assistant", content: "", isStreaming: true },
+      ]);
+
+      try {
+        const response = await fetch(`${BACKEND_URL}/chat`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            message: text,
+            thread_id: tid,
+            ...(opts?.checkpointId && { checkpoint_id: opts.checkpointId }),
+          }),
+        });
+
+        if (!response.ok || !response.body) {
+          throw new Error(`Server error: ${response.status}`);
+        }
+
+        await processSSEStream(response, assistantId);
+      } catch (err) {
+        const msg = err instanceof Error ? err.message : "Unknown error";
+        setMessages((prev) =>
+          prev.map((m) =>
+            m.id === assistantId
+              ? { ...m, content: `⚠ ${msg}`, isStreaming: false }
+              : m
+          )
+        );
+      } finally {
+        isStreamingRef.current = false;
+        setIsStreaming(false);
+        // Clear any lingering streaming state
+        setMessages((prev) =>
+          prev.map((m) =>
+            m.id === assistantId
+              ? { ...m, isStreaming: false, isReasoning: false }
+              : m
+          )
+        );
+        // Message queues: process next queued message
+        const next = messageQueueRef.current.shift();
+        setQueuedCount(messageQueueRef.current.length);
+        if (next) {
+          setTimeout(() => sendMessage(next, { skipQueue: true }), 0);
+        }
+      }
+    },
+    [processSSEStream]
+  );
+
+  /* ─────────────────────────────────────────────────────────────
+     handleSend — called by textarea / send button
+  ───────────────────────────────────────────────────────────── */
+  const handleSend = () => {
+    const text = input.trim();
+    if (!text || hasInterrupt) return;
+    setInput("");
+    if (textareaRef.current) textareaRef.current.style.height = "auto";
+    sendMessage(text);
+  };
+
+  const handleKeyDown = (e: React.KeyboardEvent<HTMLTextAreaElement>) => {
+    if (e.key === "Enter" && !e.shiftKey) {
+      e.preventDefault();
+      handleSend();
+    }
+  };
+
+  const handleInputChange = (e: React.ChangeEvent<HTMLTextAreaElement>) => {
+    setInput(e.target.value);
+    e.target.style.height = "auto";
+    e.target.style.height = Math.min(e.target.scrollHeight, 160) + "px";
+  };
+
+  /* ─────────────────────────────────────────────────────────────
+     Branching chat — edit a previous human message
+  ───────────────────────────────────────────────────────────── */
+  const handleEdit = (messageId: string, newContent: string) => {
+    const idx = messages.findIndex((m) => m.id === messageId);
+    if (idx === -1) return;
+    // Drop everything from this message onward and resend
+    setMessages((prev) => prev.slice(0, idx));
+    sendMessage(newContent, { skipQueue: true });
+  };
+
+  /* ─────────────────────────────────────────────────────────────
+     Branching chat — regenerate the last AI response
+  ───────────────────────────────────────────────────────────── */
+  const handleRegenerate = (messageId: string) => {
+    const idx = messages.findIndex((m) => m.id === messageId);
+    if (idx <= 0) return;
+    const prev = messages[idx - 1];
+    if (prev.role !== "user") return;
+    setMessages((msgs) => msgs.slice(0, idx - 1));
+    sendMessage(prev.content, { skipQueue: true });
+  };
+
+  /* ─────────────────────────────────────────────────────────────
+     Human-in-the-loop — resume after interrupt decision
+  ───────────────────────────────────────────────────────────── */
+  const handleInterruptDecision = async (decision: {
+    type: string;
+    reason?: string;
+  }) => {
+    const tid = threadIdRef.current;
+    if (!tid) return;
+    const assistantId = assistantIdRef.current;
+
+    setHasInterrupt(false);
+    setMessages((prev) =>
+      prev.map((m) =>
+        m.id === assistantId
+          ? { ...m, interrupt: undefined, isStreaming: true }
+          : m
+      )
+    );
+
+    isStreamingRef.current = true;
+    setIsStreaming(true);
+
+    try {
+      const response = await fetch(`${BACKEND_URL}/resume`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ thread_id: tid, decision }),
+      });
+      if (!response.ok || !response.body) {
+        throw new Error(`Resume error: ${response.status}`);
+      }
+      await processSSEStream(response, assistantId);
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : "Unknown error";
+      setMessages((prev) =>
+        prev.map((m) =>
+          m.id === assistantId
+            ? {
+                ...m,
+                content: (m.content || "") + `\n⚠ ${msg}`,
+                isStreaming: false,
+              }
+            : m
+        )
+      );
+    } finally {
+      isStreamingRef.current = false;
+      setIsStreaming(false);
+      setMessages((prev) =>
+        prev.map((m) =>
+          m.id === assistantId
+            ? { ...m, isStreaming: false, isReasoning: false }
+            : m
+        )
+      );
+    }
+  };
+
+  /* ─────────────────────────────────────────────────────────────
+     Time travel — load thread checkpoint history
+  ───────────────────────────────────────────────────────────── */
+  const loadHistory = async () => {
+    const tid = threadIdRef.current;
+    if (!tid) return;
+    try {
+      const res = await fetch(`${BACKEND_URL}/threads/${tid}/history`);
+      const json = await res.json();
+      setThreadHistory(json.history ?? []);
+    } catch {
+      setThreadHistory([]);
+    }
+    setShowHistory(true);
+  };
+
+  /* ─────────────────────────────────────────────────────────────
+     Time travel — fork execution from a past checkpoint
+  ───────────────────────────────────────────────────────────── */
+  const handleTimeTravel = (checkpointId: string) => {
+    setMessages([]);
+    setShowHistory(false);
+    // Re-invoke the graph from the selected checkpoint with no new input
+    // The backend will replay state from that point forward
+    const assistantId = newId();
+    assistantIdRef.current = assistantId;
+    setMessages([
+      {
+        id: assistantId,
+        role: "assistant",
+        content: "",
+        isStreaming: true,
+      },
+    ]);
+    isStreamingRef.current = true;
+    setIsStreaming(true);
+
+    fetch(`${BACKEND_URL}/time-travel`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        thread_id: threadIdRef.current,
+        checkpoint_id: checkpointId,
+      }),
+    })
+      .then((res) => {
+        if (!res.ok || !res.body) throw new Error(`Error: ${res.status}`);
+        return processSSEStream(res, assistantId);
+      })
+      .catch((err) => {
+        const msg = err instanceof Error ? err.message : "Unknown error";
+        setMessages((prev) =>
+          prev.map((m) =>
+            m.id === assistantId
+              ? { ...m, content: `⚠ ${msg}`, isStreaming: false }
+              : m
+          )
+        );
+      })
+      .finally(() => {
+        isStreamingRef.current = false;
+        setIsStreaming(false);
+        setMessages((prev) =>
+          prev.map((m) =>
+            m.id === assistantId
+              ? { ...m, isStreaming: false, isReasoning: false }
+              : m
+          )
+        );
+      });
+  };
+
+  /* ── New chat ── */
+  const handleNewChat = () => {
+    setMessages([]);
+    setThreadId(null);
+    setHasInterrupt(false);
+    setShowHistory(false);
+    setThreadHistory([]);
+    messageQueueRef.current = [];
+    setQueuedCount(0);
+    localStorage.removeItem(THREAD_KEY);
+  };
+
+  /* ── Render ─────────────────────────────────────────────────── */
+
+  const showOverview = messages.length === 0;
+
+  return (
+    <div className="flex flex-col h-screen bg-[#0f0f0f]">
+      {/* ── Header ── */}
+      <header className="flex items-center justify-between px-5 py-3 border-b border-zinc-800 shrink-0">
+        <div className="flex items-center gap-2">
+          <span className="text-indigo-400 text-lg">✦</span>
+          <span className="font-semibold text-zinc-100 text-base">
+            General Purpose Assistant
+          </span>
+        </div>
+        <div className="flex items-center gap-2">
+          {threadId && (
+            <button
+              onClick={loadHistory}
+              title="Time travel — view checkpoint history"
+              className="text-xs text-zinc-500 hover:text-zinc-300 border border-zinc-700 hover:border-zinc-500 px-3 py-1.5 rounded-lg transition-colors"
+            >
+              History
+            </button>
+          )}
+          <button
+            onClick={handleNewChat}
+            className="text-xs text-zinc-500 hover:text-zinc-300 border border-zinc-700 hover:border-zinc-500 px-3 py-1.5 rounded-lg transition-colors"
+          >
+            New chat
+          </button>
+        </div>
+      </header>
+
+      {/* ── Body ── */}
+      <div className="flex flex-1 overflow-hidden">
+        {/* ── Time travel history sidebar ── */}
+        {showHistory && (
+          <aside className="w-60 shrink-0 border-r border-zinc-800 flex flex-col bg-[#0d0d0d]">
+            <div className="flex items-center justify-between px-4 py-3 border-b border-zinc-800">
+              <span className="text-xs font-medium text-zinc-400">
+                Checkpoints
+              </span>
+              <button
+                onClick={() => setShowHistory(false)}
+                className="text-zinc-600 hover:text-zinc-400 text-sm leading-none transition-colors"
+              >
+                ✕
+              </button>
+            </div>
+            <div className="flex-1 overflow-y-auto py-1">
+              {threadHistory.length === 0 ? (
+                <p className="text-xs text-zinc-600 px-4 py-3">
+                  No checkpoints found.
+                </p>
+              ) : (
+                threadHistory.map((entry, i) => (
+                  <button
+                    key={entry.checkpointId}
+                    onClick={() => handleTimeTravel(entry.checkpointId)}
+                    className="w-full text-left px-4 py-2.5 hover:bg-zinc-800/60 transition-colors border-b border-zinc-800/50 last:border-0"
+                  >
+                    <div className="text-xs text-zinc-300 font-medium">
+                      Step {threadHistory.length - i}
+                    </div>
+                    <div className="text-[11px] text-zinc-600 mt-0.5">
+                      {entry.messageCount} msg
+                      {entry.messageCount !== 1 ? "s" : ""}
+                    </div>
+                    {entry.next.length > 0 && (
+                      <div className="text-[10px] text-indigo-500 mt-0.5">
+                        → {entry.next.join(", ")}
+                      </div>
+                    )}
+                  </button>
+                ))
+              )}
+            </div>
+          </aside>
+        )}
+
+        {/* ── Main chat column ── */}
+        <div className="flex flex-col flex-1 overflow-hidden">
+          {/* Messages */}
+          <div className="flex-1 overflow-y-auto py-4">
+            {showOverview ? (
+              /* ── Overview / empty state ── */
+              <div className="flex flex-col items-center justify-center h-full gap-4 px-6">
+                <div className="text-indigo-500/30 text-6xl select-none">
+                  ✦
+                </div>
+                <h1 className="text-zinc-400 font-semibold text-lg">
+                  General Purpose Assistant
+                </h1>
+                <p className="text-sm text-zinc-600 text-center max-w-sm">
+                  Multi-agent AI with web search, code execution, research &
+                  writing capabilities.
+                </p>
+                <div className="grid grid-cols-2 gap-2 w-full max-w-sm mt-2">
+                  {[
+                    {
+                      label: "Web Search",
+                      hint: "Search for current info",
+                      prompt: "Search the web for the latest AI news",
+                    },
+                    {
+                      label: "Run Code",
+                      hint: "Write & execute Python",
+                      prompt: "Write and run a Python script that prints a Fibonacci sequence",
+                    },
+                    {
+                      label: "Research",
+                      hint: "Deep research with citations",
+                      prompt: "Research the history of large language models",
+                    },
+                    {
+                      label: "Writing",
+                      hint: "Drafts, emails, reports",
+                      prompt: "Write a professional email introducing our product",
+                    },
+                  ].map((cap) => (
+                    <button
+                      key={cap.label}
+                      onClick={() => {
+                        setInput(cap.prompt);
+                        textareaRef.current?.focus();
+                      }}
+                      className="text-left p-3 rounded-xl border border-zinc-800 hover:border-zinc-700 bg-zinc-900/40 hover:bg-zinc-800/40 transition-colors"
+                    >
+                      <div className="text-xs font-medium text-zinc-300">
+                        {cap.label}
+                      </div>
+                      <div className="text-[11px] text-zinc-600 mt-0.5">
+                        {cap.hint}
+                      </div>
+                    </button>
+                  ))}
+                </div>
+              </div>
+            ) : (
+              <div className="max-w-3xl mx-auto w-full">
+                {messages.map((msg) => (
+                  <MessageBubble
+                    key={msg.id}
+                    message={msg}
+                    onEdit={
+                      msg.role === "user" && !isStreaming
+                        ? (newContent) => handleEdit(msg.id, newContent)
+                        : undefined
+                    }
+                    onRegenerate={
+                      msg.role === "assistant" && !isStreaming
+                        ? () => handleRegenerate(msg.id)
+                        : undefined
+                    }
+                    onInterruptDecision={
+                      msg.interrupt ? handleInterruptDecision : undefined
+                    }
+                  />
+                ))}
+              </div>
+            )}
+            <div ref={bottomRef} />
+          </div>
+
+          {/* ── Input bar ── */}
+          <div className="border-t border-zinc-800 px-4 py-3 shrink-0">
+            <div className="max-w-3xl mx-auto">
+              {/* Queue indicator */}
+              {queuedCount > 0 && (
+                <div className="text-[11px] text-zinc-600 mb-1.5 ml-1">
+                  {queuedCount} message{queuedCount > 1 ? "s" : ""} queued
+                </div>
+              )}
+
+              <div
+                className={`flex items-end gap-2 bg-zinc-900 border rounded-2xl px-4 py-2 transition-colors ${
+                  hasInterrupt
+                    ? "border-yellow-600/50 opacity-60"
+                    : "border-zinc-700 focus-within:border-indigo-500"
+                }`}
+              >
+                <textarea
+                  ref={textareaRef}
+                  value={input}
+                  onChange={handleInputChange}
+                  onKeyDown={handleKeyDown}
+                  placeholder={
+                    hasInterrupt
+                      ? "Waiting for approval…"
+                      : "Message the assistant… (Enter to send, Shift+Enter for newline)"
+                  }
+                  rows={1}
+                  disabled={hasInterrupt}
+                  className="flex-1 bg-transparent text-zinc-100 placeholder:text-zinc-600 text-sm resize-none outline-none py-1 min-h-[28px] max-h-[160px] disabled:cursor-not-allowed"
+                />
+                <button
+                  onClick={handleSend}
+                  disabled={!input.trim() || hasInterrupt}
+                  className="flex-shrink-0 w-8 h-8 rounded-xl bg-indigo-600 hover:bg-indigo-500 disabled:bg-zinc-700 disabled:cursor-not-allowed flex items-center justify-center transition-colors mb-0.5"
+                  aria-label="Send"
+                >
+                  {isStreaming && !hasInterrupt ? (
+                    <span className="w-3 h-3 border-2 border-white/30 border-t-white rounded-full animate-spin" />
+                  ) : (
+                    <svg
+                      className="w-4 h-4 text-white"
+                      fill="none"
+                      viewBox="0 0 24 24"
+                      stroke="currentColor"
+                      strokeWidth={2}
+                    >
+                      <path
+                        strokeLinecap="round"
+                        strokeLinejoin="round"
+                        d="M5 12h14M12 5l7 7-7 7"
+                      />
+                    </svg>
+                  )}
+                </button>
+              </div>
+
+              {threadId && (
+                <p className="text-[11px] text-zinc-700 mt-1.5 ml-1">
+                  Thread: {threadId.slice(0, 8)}…
+                </p>
+              )}
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}

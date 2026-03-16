@@ -1,0 +1,494 @@
+"use client";
+
+import { useState } from "react";
+import ReactMarkdown from "react-markdown";
+import remarkGfm from "remark-gfm";
+
+/* ── Types ──────────────────────────────────────────────────── */
+
+export type ToolCall = {
+  name: string;
+  tool_call_id: string;
+  args?: Record<string, unknown>;
+  result?: string;
+  state: "pending" | "running" | "completed" | "error";
+};
+
+export type Step = {
+  agent: string;
+  content: string;
+};
+
+export type Interrupt = {
+  tool?: string;
+  args?: Record<string, unknown>;
+  description?: string;
+};
+
+export type Message = {
+  id: string;
+  role: "user" | "assistant";
+  content: string;
+  /** Reasoning / thinking tokens streamed before the answer */
+  reasoning?: string;
+  /** Whether reasoning is still streaming */
+  isReasoning?: boolean;
+  toolCalls?: ToolCall[];
+  steps?: Step[];
+  structuredOutput?: unknown;
+  interrupt?: Interrupt;
+  checkpointId?: string;
+  isStreaming?: boolean;
+};
+
+type Props = {
+  message: Message;
+  /** Called when user clicks "Edit" on a human message */
+  onEdit?: (content: string) => void;
+  /** Called when user clicks "Regenerate" on an AI message */
+  onRegenerate?: () => void;
+  /** Called when user approves / rejects a HITL interrupt */
+  onInterruptDecision?: (decision: { type: string; reason?: string }) => void;
+};
+
+/* ── Main component ─────────────────────────────────────────── */
+
+export default function MessageBubble({
+  message,
+  onEdit,
+  onRegenerate,
+  onInterruptDecision,
+}: Props) {
+  const isUser = message.role === "user";
+
+  return (
+    <div
+      className={`flex gap-3 px-4 py-3 group ${
+        isUser ? "flex-row-reverse" : "flex-row"
+      }`}
+    >
+      {/* Avatar */}
+      <div
+        className={`flex-shrink-0 w-7 h-7 rounded-full flex items-center justify-center text-xs font-bold mt-0.5 ${
+          isUser ? "bg-indigo-600 text-white" : "bg-zinc-700 text-zinc-300"
+        }`}
+      >
+        {isUser ? "U" : "A"}
+      </div>
+
+      {/* Content column */}
+      <div
+        className={`flex flex-col gap-1.5 min-w-0 ${
+          isUser ? "items-end flex-1" : "flex-1"
+        }`}
+      >
+        {/* ── Reasoning / Thinking panel ── */}
+        {(message.reasoning || message.isReasoning) && (
+          <ThinkingPanel
+            content={message.reasoning}
+            isStreaming={!!message.isReasoning}
+          />
+        )}
+
+        {/* ── Subagent steps ── */}
+        {message.steps && message.steps.length > 0 && (
+          <div className="w-full space-y-1">
+            {message.steps.map((step, i) => (
+              <SubagentStep
+                key={i}
+                step={step}
+                isLast={i === message.steps!.length - 1}
+                isStreaming={!!message.isStreaming}
+              />
+            ))}
+          </div>
+        )}
+
+        {/* ── Tool calls ── */}
+        {message.toolCalls && message.toolCalls.length > 0 && (
+          <div className="w-full space-y-1.5">
+            {message.toolCalls.map((tc) => (
+              <ToolCallItem key={tc.tool_call_id} toolCall={tc} />
+            ))}
+          </div>
+        )}
+
+        {/* ── HITL Interrupt card ── */}
+        {message.interrupt && onInterruptDecision && (
+          <InterruptCard
+            interrupt={message.interrupt}
+            onDecision={onInterruptDecision}
+          />
+        )}
+
+        {/* ── Main message bubble ── */}
+        {(message.content || (message.isStreaming && !message.interrupt)) && (
+          <div
+            className={`rounded-2xl px-4 py-3 text-sm leading-relaxed ${
+              isUser
+                ? "bg-indigo-900/50 text-indigo-100 rounded-tr-sm max-w-[85%]"
+                : "bg-zinc-800 text-zinc-100 rounded-tl-sm w-full"
+            }`}
+          >
+            {isUser ? (
+              <span className="whitespace-pre-wrap break-words">
+                {message.content}
+              </span>
+            ) : (
+              <div className="prose">
+                <ReactMarkdown
+                  remarkPlugins={[remarkGfm]}
+                  components={{
+                    // Fenced code blocks with copy button
+                    code({ className, children, ...props }) {
+                      const isBlock = !!className?.startsWith("language-");
+                      if (isBlock) {
+                        return (
+                          <CodeBlock
+                            language={
+                              className?.replace("language-", "") ?? ""
+                            }
+                          >
+                            {String(children).replace(/\n$/, "")}
+                          </CodeBlock>
+                        );
+                      }
+                      return (
+                        <code className={className} {...props}>
+                          {children}
+                        </code>
+                      );
+                    },
+                    // Open links in new tab
+                    a({ children, href }) {
+                      return (
+                        <a
+                          href={href}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                        >
+                          {children}
+                        </a>
+                      );
+                    },
+                  }}
+                >
+                  {message.content}
+                </ReactMarkdown>
+                {/* Streaming cursor */}
+                {message.isStreaming && message.content && (
+                  <span className="inline-block w-1.5 h-4 bg-indigo-400 ml-0.5 animate-pulse rounded-sm align-middle" />
+                )}
+              </div>
+            )}
+
+            {/* Empty streaming dots */}
+            {message.isStreaming && !message.content && (
+              <div className="flex gap-1 items-center py-0.5">
+                <span className="w-1.5 h-1.5 bg-zinc-500 rounded-full animate-bounce [animation-delay:0ms]" />
+                <span className="w-1.5 h-1.5 bg-zinc-500 rounded-full animate-bounce [animation-delay:150ms]" />
+                <span className="w-1.5 h-1.5 bg-zinc-500 rounded-full animate-bounce [animation-delay:300ms]" />
+              </div>
+            )}
+          </div>
+        )}
+
+        {/* ── Structured output card ── */}
+        {message.structuredOutput !== undefined && (
+          <StructuredOutputCard data={message.structuredOutput} />
+        )}
+
+        {/* ── Branch controls (edit / regenerate) ── */}
+        {!message.isStreaming && (onEdit || onRegenerate) && (
+          <div className="flex items-center gap-3 opacity-0 group-hover:opacity-100 transition-opacity duration-150">
+            {isUser && onEdit && (
+              <button
+                onClick={() => onEdit(message.content)}
+                className="text-[11px] text-zinc-600 hover:text-zinc-400 flex items-center gap-1 transition-colors"
+              >
+                ✎ Edit
+              </button>
+            )}
+            {!isUser && onRegenerate && (
+              <button
+                onClick={onRegenerate}
+                className="text-[11px] text-zinc-600 hover:text-zinc-400 flex items-center gap-1 transition-colors"
+              >
+                ↺ Regenerate
+              </button>
+            )}
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}
+
+/* ── Reasoning / Thinking panel ─────────────────────────────── */
+
+function ThinkingPanel({
+  content,
+  isStreaming,
+}: {
+  content?: string;
+  isStreaming: boolean;
+}) {
+  const [open, setOpen] = useState(isStreaming);
+
+  return (
+    <div className="w-full">
+      <button
+        onClick={() => setOpen((o) => !o)}
+        className="flex items-center gap-1.5 text-xs text-amber-400/70 hover:text-amber-300 mb-1 transition-colors"
+      >
+        <span
+          className={`transition-transform duration-150 ${open ? "rotate-90" : ""}`}
+        >
+          ▶
+        </span>
+        <span className="font-medium">Thinking</span>
+        {isStreaming && (
+          <span className="w-1.5 h-1.5 rounded-full bg-amber-400 animate-pulse ml-0.5" />
+        )}
+      </button>
+      {open && (
+        <div className="ml-3 pl-3 border-l border-amber-500/20 bg-amber-950/10 rounded-r-lg p-2.5 text-xs text-amber-100/60 font-mono leading-relaxed whitespace-pre-wrap break-words">
+          {content}
+          {isStreaming && (
+            <span className="inline-block w-1 h-3 bg-amber-400 ml-0.5 animate-pulse rounded-sm align-middle" />
+          )}
+        </div>
+      )}
+    </div>
+  );
+}
+
+/* ── Subagent step ───────────────────────────────────────────── */
+
+function SubagentStep({
+  step,
+  isLast,
+  isStreaming,
+}: {
+  step: Step;
+  isLast: boolean;
+  isStreaming: boolean;
+}) {
+  return (
+    <details className="group/step w-full">
+      <summary className="cursor-pointer list-none flex items-center gap-1.5 text-xs text-zinc-400 hover:text-zinc-300">
+        <span className="text-indigo-400 group-open/step:rotate-90 transition-transform inline-block">
+          ▶
+        </span>
+        <span className="font-medium">{step.agent}</span>
+        {isStreaming && isLast && (
+          <span className="ml-1 text-zinc-500 animate-pulse text-[11px]">
+            working…
+          </span>
+        )}
+      </summary>
+      {step.content && (
+        <div className="mt-1 ml-4 pl-3 border-l border-zinc-700 text-xs text-zinc-400 whitespace-pre-wrap break-words leading-relaxed">
+          {step.content}
+          {isStreaming && isLast && (
+            <span className="inline-block w-1 h-3 bg-zinc-500 ml-0.5 animate-pulse rounded-sm align-middle" />
+          )}
+        </div>
+      )}
+    </details>
+  );
+}
+
+/* ── Tool call item ──────────────────────────────────────────── */
+
+function ToolCallItem({ toolCall }: { toolCall: ToolCall }) {
+  const colors = {
+    pending: "text-zinc-500",
+    running: "text-yellow-400",
+    completed: "text-green-400",
+    error: "text-red-400",
+  };
+  const icons = {
+    pending: "○",
+    running: "⟳",
+    completed: "✓",
+    error: "✕",
+  };
+
+  return (
+    <div className="w-full bg-zinc-800/40 border border-zinc-700/40 rounded-xl overflow-hidden text-xs">
+      {/* Header */}
+      <div className="flex items-center gap-2 px-3 py-2">
+        <span
+          className={`${colors[toolCall.state]} ${
+            toolCall.state === "running" ? "animate-spin" : ""
+          }`}
+        >
+          {icons[toolCall.state]}
+        </span>
+        <span className="font-mono text-zinc-200 font-medium">
+          {toolCall.name}
+        </span>
+        <span
+          className={`ml-auto text-[10px] capitalize ${colors[toolCall.state]}`}
+        >
+          {toolCall.state}
+        </span>
+      </div>
+
+      {/* Args */}
+      {toolCall.args && Object.keys(toolCall.args).length > 0 && (
+        <details className="group/args border-t border-zinc-700/40">
+          <summary className="cursor-pointer list-none px-3 py-1.5 text-zinc-500 hover:text-zinc-400 flex items-center gap-1.5 transition-colors">
+            <span className="group-open/args:rotate-90 transition-transform inline-block text-[10px]">
+              ▶
+            </span>
+            <span>Input</span>
+          </summary>
+          <div className="px-3 pb-2.5">
+            <pre className="text-zinc-400 text-[11px] overflow-x-auto leading-relaxed">
+              {JSON.stringify(toolCall.args, null, 2)}
+            </pre>
+          </div>
+        </details>
+      )}
+
+      {/* Result */}
+      {toolCall.result && (
+        <div className="border-t border-zinc-700/40 px-3 py-2">
+          <div className="text-[10px] text-zinc-500 uppercase tracking-wider mb-1">
+            Output
+          </div>
+          <div className="text-zinc-300 text-[11px] font-mono whitespace-pre-wrap max-h-28 overflow-y-auto leading-relaxed">
+            {toolCall.result}
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
+
+/* ── HITL Interrupt card ─────────────────────────────────────── */
+
+function InterruptCard({
+  interrupt,
+  onDecision,
+}: {
+  interrupt: Interrupt;
+  onDecision: (d: { type: string; reason?: string }) => void;
+}) {
+  return (
+    <div className="w-full border border-yellow-500/30 bg-yellow-950/20 rounded-xl p-3.5">
+      <div className="flex items-center gap-2 mb-2.5">
+        <span className="text-yellow-400 text-base">⚠</span>
+        <span className="text-yellow-200 font-semibold text-xs">
+          Human Approval Required
+        </span>
+      </div>
+
+      {interrupt.tool && (
+        <div className="text-xs text-zinc-400 mb-1">
+          Tool:{" "}
+          <span className="text-zinc-200 font-mono">{interrupt.tool}</span>
+        </div>
+      )}
+
+      {interrupt.description && (
+        <p className="text-xs text-zinc-300 mb-3 leading-relaxed">
+          {interrupt.description}
+        </p>
+      )}
+
+      {interrupt.args && Object.keys(interrupt.args).length > 0 && (
+        <div className="mb-3 p-2.5 bg-zinc-800/60 rounded-lg border border-zinc-700/40">
+          <pre className="text-[11px] text-zinc-400 overflow-x-auto leading-relaxed">
+            {JSON.stringify(interrupt.args, null, 2)}
+          </pre>
+        </div>
+      )}
+
+      <div className="flex gap-2">
+        <button
+          onClick={() => onDecision({ type: "approve" })}
+          className="flex-1 text-xs py-1.5 px-3 rounded-lg bg-green-700/30 hover:bg-green-600/40 text-green-200 border border-green-600/30 transition-colors"
+        >
+          ✓ Approve
+        </button>
+        <button
+          onClick={() => onDecision({ type: "reject", reason: "User rejected" })}
+          className="flex-1 text-xs py-1.5 px-3 rounded-lg bg-red-900/30 hover:bg-red-800/40 text-red-200 border border-red-700/30 transition-colors"
+        >
+          ✕ Reject
+        </button>
+      </div>
+    </div>
+  );
+}
+
+/* ── Structured output card ──────────────────────────────────── */
+
+function StructuredOutputCard({ data }: { data: unknown }) {
+  const [expanded, setExpanded] = useState(true);
+
+  return (
+    <div className="w-full border border-indigo-500/30 bg-indigo-950/20 rounded-xl overflow-hidden text-xs">
+      <button
+        onClick={() => setExpanded((e) => !e)}
+        className="w-full flex items-center gap-2 px-3 py-2 border-b border-indigo-500/20 text-left hover:bg-indigo-950/10 transition-colors"
+      >
+        <span className="text-indigo-400">◈</span>
+        <span className="text-indigo-200 font-medium">Structured Output</span>
+        <span className={`ml-auto text-indigo-500 transition-transform ${expanded ? "rotate-90" : ""}`}>
+          ▶
+        </span>
+      </button>
+      {expanded && (
+        <div className="p-3">
+          <pre className="text-indigo-100/70 overflow-x-auto text-[11px] leading-relaxed">
+            {JSON.stringify(data, null, 2)}
+          </pre>
+        </div>
+      )}
+    </div>
+  );
+}
+
+/* ── Code block with copy button ────────────────────────────── */
+
+function CodeBlock({
+  language,
+  children,
+}: {
+  language: string;
+  children: string;
+}) {
+  const [copied, setCopied] = useState(false);
+
+  const handleCopy = () => {
+    navigator.clipboard.writeText(children).then(() => {
+      setCopied(true);
+      setTimeout(() => setCopied(false), 2000);
+    });
+  };
+
+  return (
+    <div className="my-2 rounded-lg overflow-hidden border border-zinc-700/60">
+      {/* Language bar */}
+      <div className="flex items-center justify-between px-3 py-1.5 bg-zinc-800/80 border-b border-zinc-700/60">
+        <span className="text-[10px] text-zinc-500 font-mono">
+          {language || "code"}
+        </span>
+        <button
+          onClick={handleCopy}
+          className="text-[10px] text-zinc-500 hover:text-zinc-300 transition-colors"
+        >
+          {copied ? "✓ Copied" : "Copy"}
+        </button>
+      </div>
+      {/* Code */}
+      <pre className="!m-0 !rounded-none !border-0 !rounded-b-lg">
+        <code>{children}</code>
+      </pre>
+    </div>
+  );
+}

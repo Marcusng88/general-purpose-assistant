@@ -1,0 +1,13 @@
+[project]
+name = "general-purpose-assistant"
+version = "0.1.0"
+description = "A general-purpose AI assistant with a soul, web search, and code execution"
+readme = "README.md"
+requires-python = ">=3.13"
+dependencies = [
+    "deepagents>=0.4.10",
+    "tavily-python>=0.7.23",
+    "fastapi>=0.115.0",
+    "uvicorn[standard]>=0.32.0",
+    "dotenv>=0.9.9",
+]
