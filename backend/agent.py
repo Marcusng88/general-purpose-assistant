@@ -27,6 +27,7 @@ middleware = MemoryMiddleware(
 model = ChatGoogleGenerativeAI(
     model="gemini-2.5-flash-lite",
     google_api_key=get_settings().google_api_key,
+    streaming=True,
 )
 
 agent = create_deep_agent(
