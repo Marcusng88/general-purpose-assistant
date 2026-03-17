@@ -17,4 +17,5 @@ dependencies = [
     "google-genai>=1.0.0",
     "pillow>=10.0.0",
     "langgraph-checkpoint-sqlite>=2.0.0",
+    "aiosqlite>=0.22.1",
 ]

@@ -30,6 +30,11 @@ type HistoryEntry = {
   next: string[];
 };
 
+/** Data for the sandbox file/artifact viewer modal. */
+type SandboxModalData =
+  | { kind: "file"; path: string; name: string; content: string; isEditing: boolean; editContent: string }
+  | { kind: "artifact"; id: string; artifact_type: "html" | "svg"; title?: string; content: string };
+
 /**
  * Unified shape of every SSE data packet from the backend.
  * All fields are optional — switch on `type` to narrow.
@@ -81,6 +86,9 @@ export default function ChatInterface() {
   const [artifactModal, setArtifactModal] = useState<{ path: string; name: string; content: string } | null>(null);
   // Message queue — messages sent while a stream is in progress
   const [queuedCount, setQueuedCount] = useState(0);
+  const [showSandbox, setShowSandbox] = useState(false);
+  const [sandboxFiles, setSandboxFiles] = useState<{ path: string; name: string }[]>([]);
+  const [sandboxModal, setSandboxModal] = useState<SandboxModalData | null>(null);
 
   /* ── refs ── */
   const bottomRef = useRef<HTMLDivElement>(null);
@@ -106,14 +114,19 @@ export default function ChatInterface() {
     if (threadId) localStorage.setItem(THREAD_KEY, threadId);
   }, [threadId]);
 
-  /* ── refresh artifact list when a stream finishes and the sidebar is open ── */
+  /* ── refresh workspace file lists when a stream finishes and any sidebar is open ── */
   useEffect(() => {
-    if (isStreaming || !showArtifacts) return;
+    if (isStreaming) return;
+    if (!showArtifacts && !showSandbox) return;
     fetch(`${BACKEND_URL}/workspace`)
       .then((r) => r.json())
-      .then((d) => setArtifactFiles(d.files ?? []))
+      .then((d) => {
+        const files = d.files ?? [];
+        if (showArtifacts) setArtifactFiles(files);
+        if (showSandbox) setSandboxFiles(files);
+      })
       .catch(() => {});
-  }, [isStreaming, showArtifacts]);
+  }, [isStreaming, showArtifacts, showSandbox]);
 
   /* ── auto-scroll on new content ── */
   useEffect(() => {
@@ -791,6 +804,59 @@ export default function ChatInterface() {
     }
   };
 
+  /* ── Sandbox ── */
+  const loadSandbox = async () => {
+    if (showSandbox) { setShowSandbox(false); return; }
+    try {
+      const res = await fetch(`${BACKEND_URL}/workspace`);
+      const data = await res.json();
+      setSandboxFiles(data.files ?? []);
+    } catch {
+      setSandboxFiles([]);
+    }
+    setShowSandbox(true);
+  };
+
+  const openSandboxFile = async (file: { path: string; name: string }) => {
+    const ext = file.name.split(".").pop()?.toLowerCase() ?? "";
+    const isMedia = ["png","jpg","jpeg","gif","webp","bmp","ico","pdf"].includes(ext);
+    if (isMedia) {
+      setSandboxModal({ kind: "file", ...file, content: "", isEditing: false, editContent: "" });
+      return;
+    }
+    try {
+      const res = await fetch(`${BACKEND_URL}/workspace/content?path=${encodeURIComponent(file.path)}`);
+      const text = await res.text();
+      setSandboxModal({ kind: "file", ...file, content: text, isEditing: false, editContent: text });
+    } catch {
+      setSandboxModal({ kind: "file", ...file, content: "Failed to load file.", isEditing: false, editContent: "" });
+    }
+  };
+
+  const openSandboxArtifact = (artifact: Artifact) => {
+    setSandboxModal({ kind: "artifact", id: artifact.id, artifact_type: artifact.artifact_type, title: artifact.title, content: artifact.content });
+  };
+
+  const deleteSandboxFile = async (e: React.MouseEvent, file: { path: string; name: string }) => {
+    e.stopPropagation();
+    await fetch(`${BACKEND_URL}/workspace/content?path=${encodeURIComponent(file.path)}`, { method: "DELETE" });
+    setSandboxFiles((prev) => prev.filter((f) => f.path !== file.path));
+    setArtifactFiles((prev) => prev.filter((f) => f.path !== file.path));
+    if (sandboxModal?.kind === "file" && sandboxModal.path === file.path) setSandboxModal(null);
+    if (artifactModal?.path === file.path) setArtifactModal(null);
+  };
+
+  const saveEditedFile = async () => {
+    if (!sandboxModal || sandboxModal.kind !== "file") return;
+    const { path, editContent } = sandboxModal;
+    await fetch(`${BACKEND_URL}/workspace/content?path=${encodeURIComponent(path)}`, {
+      method: "PUT",
+      body: editContent,
+      headers: { "Content-Type": "text/plain" },
+    });
+    setSandboxModal((prev) => prev?.kind === "file" ? { ...prev, content: editContent, isEditing: false } : prev);
+  };
+
   /* ── New chat ── */
   const handleNewChat = () => {
     setMessages([]);
@@ -806,6 +872,7 @@ export default function ChatInterface() {
   /* ── Render ─────────────────────────────────────────────────── */
 
   const showOverview = messages.length === 0;
+  const chatArtifacts = messages.flatMap((m) => m.artifacts ?? []).filter((a) => !a.isStreaming && !!a.content);
 
   return (
     <><div className="flex flex-col h-screen bg-[#0f0f0f]">
@@ -828,6 +895,17 @@ export default function ChatInterface() {
             }`}
           >
             Artifacts
+          </button>
+          <button
+            onClick={loadSandbox}
+            title="Sandbox — workspace files and chat artifacts"
+            className={`text-xs border px-3 py-1.5 rounded-lg transition-colors ${
+              showSandbox
+                ? "text-emerald-400 border-emerald-600 hover:border-emerald-400"
+                : "text-zinc-500 hover:text-zinc-300 border-zinc-700 hover:border-zinc-500"
+            }`}
+          >
+            Sandbox
           </button>
           {threadId && (
             <button
@@ -902,6 +980,114 @@ export default function ChatInterface() {
                     </div>
                   );
                 })
+              )}
+            </div>
+          </aside>
+        )}
+
+        {/* ── Sandbox panel ── */}
+        {showSandbox && (
+          <aside className="w-72 shrink-0 border-r border-zinc-800 flex flex-col bg-[#0d0d0d]">
+            <div className="flex items-center justify-between px-4 py-3 border-b border-zinc-800">
+              <span className="text-xs font-medium text-zinc-400">Sandbox</span>
+              <div className="flex items-center gap-2">
+                <button
+                  onClick={async () => {
+                    try {
+                      const res = await fetch(`${BACKEND_URL}/workspace`);
+                      const data = await res.json();
+                      setSandboxFiles(data.files ?? []);
+                    } catch { /* ignore */ }
+                  }}
+                  title="Refresh workspace files"
+                  className="text-zinc-600 hover:text-zinc-300 text-sm leading-none transition-colors"
+                >
+                  ↻
+                </button>
+                <button
+                  onClick={() => setShowSandbox(false)}
+                  className="text-zinc-600 hover:text-zinc-400 text-sm leading-none transition-colors"
+                >
+                  ✕
+                </button>
+              </div>
+            </div>
+            <div className="flex-1 overflow-y-auto">
+              {/* Chat Artifacts section */}
+              {chatArtifacts.length > 0 && (
+                <>
+                  <div className="px-4 py-2 text-[10px] uppercase tracking-widest text-zinc-600 border-b border-zinc-800/50 bg-zinc-900/30">
+                    Chat Artifacts
+                  </div>
+                  {chatArtifacts.map((artifact) => (
+                    <div
+                      key={artifact.id}
+                      className="flex items-center px-4 py-2.5 hover:bg-zinc-800/60 transition-colors border-b border-zinc-800/30 last:border-0 group cursor-pointer"
+                      onClick={() => openSandboxArtifact(artifact)}
+                    >
+                      <span className="text-sm shrink-0 mr-2">
+                        {artifact.artifact_type === "html" ? "🌐" : "🖼"}
+                      </span>
+                      <div className="min-w-0 flex-1">
+                        <div className="text-xs font-medium text-zinc-300 truncate group-hover:text-zinc-100 transition-colors">
+                          {artifact.title ?? `${artifact.artifact_type.toUpperCase()} Artifact`}
+                        </div>
+                        <div className="text-[10px] text-zinc-600 mt-0.5 uppercase tracking-wide">
+                          {artifact.artifact_type}
+                        </div>
+                      </div>
+                      <span className="text-zinc-700 group-hover:text-zinc-500 text-xs shrink-0 ml-2">↗</span>
+                    </div>
+                  ))}
+                </>
+              )}
+              {/* Workspace Files section */}
+              {sandboxFiles.length > 0 && (
+                <>
+                  <div className="px-4 py-2 text-[10px] uppercase tracking-widest text-zinc-600 border-b border-zinc-800/50 bg-zinc-900/30">
+                    Workspace Files
+                  </div>
+                  {sandboxFiles.map((file) => {
+                    const ext = file.name.split(".").pop()?.toLowerCase() ?? "";
+                    const icon =
+                      ext === "svg" || ["png","jpg","jpeg","gif","webp","bmp","ico"].includes(ext) ? "🖼"
+                      : ext === "html" || ext === "htm" ? "🌐"
+                      : ext === "pdf" ? "📄"
+                      : ext === "json" ? "{ }"
+                      : ext === "csv" ? "📊"
+                      : ["py","js","ts","tsx","jsx","sh","bash","css","scss"].includes(ext) ? "💻"
+                      : ext === "md" ? "📝"
+                      : "📄";
+                    return (
+                      <div
+                        key={file.path}
+                        className="flex items-center px-4 py-2.5 hover:bg-zinc-800/60 transition-colors border-b border-zinc-800/30 last:border-0 group cursor-pointer"
+                        onClick={() => openSandboxFile(file)}
+                      >
+                        <span className="text-sm shrink-0 mr-2">{icon}</span>
+                        <div className="min-w-0 flex-1">
+                          <div className="text-xs font-medium text-zinc-300 truncate group-hover:text-zinc-100 transition-colors">
+                            {file.name}
+                          </div>
+                          <div className="text-[10px] text-zinc-600 mt-0.5 uppercase tracking-wide">{ext || "file"}</div>
+                        </div>
+                        <div className="flex items-center gap-1.5 ml-2 shrink-0">
+                          <span className="text-zinc-700 group-hover:text-zinc-500 text-xs">↗</span>
+                          <button
+                            onClick={(e) => deleteSandboxFile(e, file)}
+                            title="Delete file"
+                            className="opacity-0 group-hover:opacity-100 text-zinc-600 hover:text-red-400 transition-all text-xs w-5 h-5 flex items-center justify-center rounded hover:bg-red-400/10"
+                          >
+                            🗑
+                          </button>
+                        </div>
+                      </div>
+                    );
+                  })}
+                </>
+              )}
+              {chatArtifacts.length === 0 && sandboxFiles.length === 0 && (
+                <p className="text-xs text-zinc-600 px-4 py-3">Sandbox is empty.</p>
               )}
             </div>
           </aside>
@@ -1190,6 +1376,140 @@ export default function ChatInterface() {
               ) : (
                 <pre className="w-full h-full overflow-auto text-sm text-zinc-300 px-6 py-5 leading-relaxed whitespace-pre-wrap break-words font-mono bg-transparent">
                   {formattedContent}
+                </pre>
+              )}
+            </div>
+          </div>
+        </div>
+      );
+    })()}
+
+    {/* ── Sandbox modal ── */}
+    {sandboxModal && (() => {
+      const isArtifact = sandboxModal.kind === "artifact";
+      const isFile = sandboxModal.kind === "file";
+      const fileModal = isFile ? sandboxModal : null;
+
+      const name = isArtifact
+        ? (sandboxModal.title ?? `${sandboxModal.artifact_type.toUpperCase()} Artifact`)
+        : sandboxModal.name;
+
+      const ext = fileModal ? fileModal.name.split(".").pop()?.toLowerCase() ?? "" : "";
+      const fileUrl = fileModal ? `${BACKEND_URL}/workspace/content?path=${encodeURIComponent(fileModal.path)}` : "";
+      const isImage = ["png","jpg","jpeg","gif","webp","bmp","ico"].includes(ext);
+      const isPdf = ext === "pdf";
+
+      const isSvg = isArtifact ? sandboxModal.artifact_type === "svg" : ext === "svg";
+      const isHtml = isArtifact ? sandboxModal.artifact_type === "html" : ext === "html" || ext === "htm";
+      const isJson = isFile && ext === "json";
+      const canEdit = isFile && !isImage && !isPdf;
+
+      let displayContent = sandboxModal.content;
+      if (isJson && isFile) {
+        try { displayContent = JSON.stringify(JSON.parse(sandboxModal.content), null, 2); } catch { /* leave as-is */ }
+      }
+
+      const isEditing = fileModal?.isEditing ?? false;
+
+      return (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 backdrop-blur-sm"
+          onClick={(e) => { if (e.target === e.currentTarget) setSandboxModal(null); }}
+        >
+          <div className="relative flex flex-col bg-[#111] border border-zinc-700 rounded-2xl shadow-2xl w-[90vw] h-[88vh] max-w-6xl overflow-hidden">
+            {/* Modal header */}
+            <div className="flex items-center justify-between px-5 py-3 border-b border-zinc-800 shrink-0">
+              <div className="flex items-center gap-3 min-w-0">
+                <span className="text-zinc-100 text-sm font-medium truncate">{name}</span>
+                <span className="text-[10px] uppercase tracking-widest text-zinc-600 border border-zinc-700 px-2 py-0.5 rounded-full shrink-0">
+                  {isArtifact ? sandboxModal.artifact_type : (ext || "file")}
+                </span>
+                {isEditing && (
+                  <span className="text-[10px] text-yellow-500 border border-yellow-600/40 px-2 py-0.5 rounded-full shrink-0">editing</span>
+                )}
+              </div>
+              <div className="flex items-center gap-2 shrink-0 ml-4">
+                {isFile && !isImage && !isPdf && (
+                  <a
+                    href={fileUrl}
+                    download={fileModal!.name}
+                    className="text-xs text-zinc-500 hover:text-zinc-300 border border-zinc-700 hover:border-zinc-500 px-3 py-1.5 rounded-lg transition-colors"
+                  >
+                    Download
+                  </a>
+                )}
+                {canEdit && !isEditing && (
+                  <button
+                    onClick={() => setSandboxModal((prev) => prev?.kind === "file" ? { ...prev, isEditing: true, editContent: prev.content } : prev)}
+                    className="text-xs text-zinc-500 hover:text-indigo-400 border border-zinc-700 hover:border-indigo-500/50 px-3 py-1.5 rounded-lg transition-colors"
+                  >
+                    Edit
+                  </button>
+                )}
+                {canEdit && isEditing && (
+                  <>
+                    <button
+                      onClick={saveEditedFile}
+                      className="text-xs text-emerald-400 hover:text-emerald-300 border border-emerald-700/50 hover:border-emerald-500 px-3 py-1.5 rounded-lg transition-colors"
+                    >
+                      Save
+                    </button>
+                    <button
+                      onClick={() => setSandboxModal((prev) => prev?.kind === "file" ? { ...prev, isEditing: false } : prev)}
+                      className="text-xs text-zinc-500 hover:text-zinc-300 border border-zinc-700 hover:border-zinc-500 px-3 py-1.5 rounded-lg transition-colors"
+                    >
+                      Cancel
+                    </button>
+                  </>
+                )}
+                {isFile && (
+                  <button
+                    onClick={(e) => deleteSandboxFile(e, { path: fileModal!.path, name: fileModal!.name })}
+                    className="text-xs text-zinc-500 hover:text-red-400 border border-zinc-700 hover:border-red-500/50 px-3 py-1.5 rounded-lg transition-colors"
+                  >
+                    Delete
+                  </button>
+                )}
+                <button
+                  onClick={() => setSandboxModal(null)}
+                  className="text-zinc-500 hover:text-zinc-200 text-lg leading-none transition-colors w-8 h-8 flex items-center justify-center rounded-lg hover:bg-zinc-800"
+                >
+                  ✕
+                </button>
+              </div>
+            </div>
+
+            {/* Modal body */}
+            <div className="flex-1 overflow-hidden">
+              {isFile && isEditing ? (
+                <textarea
+                  value={fileModal!.editContent}
+                  onChange={(e) => setSandboxModal((prev) => prev?.kind === "file" ? { ...prev, editContent: e.target.value } : prev)}
+                  className="w-full h-full bg-transparent text-zinc-300 text-sm font-mono px-6 py-5 resize-none outline-none leading-relaxed"
+                  spellCheck={false}
+                />
+              ) : isImage ? (
+                <div className="w-full h-full flex items-center justify-center p-8 bg-zinc-950/50">
+                  {/* eslint-disable-next-line @next/next/no-img-element */}
+                  <img src={fileUrl} alt={name} className="max-w-full max-h-full object-contain rounded-lg" />
+                </div>
+              ) : isPdf ? (
+                <iframe src={fileUrl} className="w-full h-full border-0" title={name} />
+              ) : isSvg ? (
+                <div
+                  className="w-full h-full flex items-center justify-center p-8 bg-zinc-950/50 overflow-auto"
+                  dangerouslySetInnerHTML={{ __html: sandboxModal.content }}
+                />
+              ) : isHtml ? (
+                <iframe
+                  srcDoc={sandboxModal.content}
+                  sandbox="allow-scripts allow-forms allow-pointer-lock"
+                  className="w-full h-full border-0"
+                  title={name}
+                />
+              ) : (
+                <pre className="w-full h-full overflow-auto text-sm text-zinc-300 px-6 py-5 leading-relaxed whitespace-pre-wrap break-words font-mono bg-transparent">
+                  {displayContent}
                 </pre>
               )}
             </div>

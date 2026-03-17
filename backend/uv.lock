@@ -639,6 +639,7 @@ name = "general-purpose-assistant"
 version = "0.1.0"
 source = { virtual = "." }
 dependencies = [
+    { name = "aiosqlite" },
     { name = "daytona-sdk" },
     { name = "deepagents" },
     { name = "fastapi" },
@@ -655,6 +656,7 @@ dependencies = [
 
 [package.metadata]
 requires-dist = [
+    { name = "aiosqlite", specifier = ">=0.22.1" },
     { name = "daytona-sdk", specifier = ">=0.1.0" },
     { name = "deepagents", specifier = ">=0.4.10" },
     { name = "fastapi", specifier = ">=0.115.0" },
