@@ -7,12 +7,22 @@ import MessageBubble, {
   type Step,
   type ToolCall,
 } from "./MessageBubble";
+import { Prism as SyntaxHighlighter } from "react-syntax-highlighter";
+import { okaidia } from "react-syntax-highlighter/dist/esm/styles/prism";
 
 /* ── Constants ──────────────────────────────────────────────── */
 
 const BACKEND_URL = "/api";
 const THREAD_KEY = "gpa_thread_id";
 const SUBAGENT_NAMES = new Set(["research_agent", "code_agent", "writing_agent"]);
+
+const EXT_TO_LANG: Record<string, string> = {
+  py: "python", js: "javascript", ts: "typescript", tsx: "tsx", jsx: "jsx",
+  css: "css", scss: "scss", html: "html", json: "json", md: "markdown",
+  sh: "bash", bash: "bash", yml: "yaml", yaml: "yaml", rs: "rust",
+  go: "go", java: "java", cpp: "cpp", c: "c", cs: "csharp",
+  rb: "ruby", php: "php", sql: "sql", xml: "xml", toml: "toml",
+};
 
 /* ── Helpers ────────────────────────────────────────────────── */
 
@@ -895,7 +905,7 @@ export default function ChatInterface() {
             NEXUS
           </span>
           <span
-            className="text-[10px] tracking-widest uppercase hidden md:block"
+            className="text-[13px] tracking-widest uppercase hidden md:block"
             style={{ color: "var(--text-muted)", fontFamily: "var(--font-display)" }}
           >
             General Purpose Assistant
@@ -948,7 +958,7 @@ export default function ChatInterface() {
               style={{ borderBottom: "1px solid var(--border)" }}
             >
               <span
-                className="text-[10px] font-bold uppercase tracking-widest"
+                className="text-[13px] font-bold uppercase tracking-widest"
                 style={{ color: "var(--text-muted)", fontFamily: "var(--font-display)" }}
               >
                 Artifacts
@@ -996,7 +1006,7 @@ export default function ChatInterface() {
                           {file.name}
                         </div>
                         <div
-                          className="text-[9px] mt-0.5 uppercase tracking-widest"
+                          className="text-[12px] mt-0.5 uppercase tracking-widest"
                           style={{ color: "var(--text-muted)", fontFamily: "var(--font-display)" }}
                         >
                           {ext || "file"}
@@ -1034,7 +1044,7 @@ export default function ChatInterface() {
               style={{ borderBottom: "1px solid var(--border)" }}
             >
               <span
-                className="text-[10px] font-bold uppercase tracking-widest"
+                className="text-[13px] font-bold uppercase tracking-widest"
                 style={{ color: "var(--text-muted)", fontFamily: "var(--font-display)" }}
               >
                 Sandbox
@@ -1071,7 +1081,7 @@ export default function ChatInterface() {
               {chatArtifacts.length > 0 && (
                 <>
                   <div
-                    className="px-4 py-2 text-[9px] uppercase tracking-widest"
+                    className="px-4 py-2 text-[12px] uppercase tracking-widest"
                     style={{
                       color: "var(--text-muted)",
                       borderBottom: "1px solid var(--border)",
@@ -1098,7 +1108,7 @@ export default function ChatInterface() {
                           {artifact.title ?? `${artifact.artifact_type.toUpperCase()} Artifact`}
                         </div>
                         <div
-                          className="text-[9px] mt-0.5 uppercase tracking-widest"
+                          className="text-[12px] mt-0.5 uppercase tracking-widest"
                           style={{ color: "var(--text-muted)", fontFamily: "var(--font-display)" }}
                         >
                           {artifact.artifact_type}
@@ -1112,7 +1122,7 @@ export default function ChatInterface() {
               {sandboxFiles.length > 0 && (
                 <>
                   <div
-                    className="px-4 py-2 text-[9px] uppercase tracking-widest"
+                    className="px-4 py-2 text-[12px] uppercase tracking-widest"
                     style={{
                       color: "var(--text-muted)",
                       borderBottom: "1px solid var(--border)",
@@ -1148,7 +1158,7 @@ export default function ChatInterface() {
                             {file.name}
                           </div>
                           <div
-                            className="text-[9px] mt-0.5 uppercase tracking-widest"
+                            className="text-[12px] mt-0.5 uppercase tracking-widest"
                             style={{ color: "var(--text-muted)", fontFamily: "var(--font-display)" }}
                           >
                             {ext || "file"}
@@ -1190,7 +1200,7 @@ export default function ChatInterface() {
               style={{ borderBottom: "1px solid var(--border)" }}
             >
               <span
-                className="text-[10px] font-bold uppercase tracking-widest"
+                className="text-[13px] font-bold uppercase tracking-widest"
                 style={{ color: "var(--text-muted)", fontFamily: "var(--font-display)" }}
               >
                 Checkpoints
@@ -1226,12 +1236,12 @@ export default function ChatInterface() {
                     >
                       Step {threadHistory.length - i}
                     </div>
-                    <div className="text-[11px] mt-0.5" style={{ color: "var(--text-muted)" }}>
+                    <div className="text-[13px] mt-0.5" style={{ color: "var(--text-muted)" }}>
                       {entry.messageCount} msg{entry.messageCount !== 1 ? "s" : ""}
                     </div>
                     {entry.next.length > 0 && (
                       <div
-                        className="text-[10px] mt-0.5"
+                        className="text-[13px] mt-0.5"
                         style={{ color: "var(--accent)" }}
                       >
                         → {entry.next.join(", ")}
@@ -1287,8 +1297,8 @@ export default function ChatInterface() {
 
                 {/* Tagline */}
                 <p
-                  className="text-sm text-center max-w-xs leading-relaxed animate-fade-up"
-                  style={{ color: "var(--text-secondary)", animationDelay: "0.1s" }}
+                  className="text-center leading-relaxed animate-fade-up"
+                  style={{ color: "var(--text-secondary)", animationDelay: "0.1s", fontSize: "15px" }}
                 >
                   Multi-agent AI with web search, code execution,
                   deep research &amp; writing capabilities.
@@ -1343,7 +1353,7 @@ export default function ChatInterface() {
                       }}
                     >
                       <div className="flex items-center gap-1.5 mb-1">
-                        <span style={{ color: "var(--accent)", fontSize: "12px" }}>{cap.icon}</span>
+                        <span style={{ color: "var(--accent)", fontSize: "14px" }}>{cap.icon}</span>
                         <div
                           className="text-xs font-semibold"
                           style={{ color: "var(--text)", fontFamily: "var(--font-display)" }}
@@ -1352,7 +1362,7 @@ export default function ChatInterface() {
                         </div>
                       </div>
                       <div
-                        className="text-[11px]"
+                        className="text-[13px]"
                         style={{ color: "var(--text-muted)" }}
                       >
                         {cap.hint}
@@ -1396,7 +1406,7 @@ export default function ChatInterface() {
               {/* Queue indicator */}
               {queuedCount > 0 && (
                 <div
-                  className="text-[11px] mb-2 ml-1"
+                  className="text-[13px] mb-2 ml-1"
                   style={{ color: "var(--text-muted)", fontFamily: "var(--font-display)" }}
                 >
                   {queuedCount} message{queuedCount > 1 ? "s" : ""} queued
@@ -1427,11 +1437,12 @@ export default function ChatInterface() {
                   }
                   rows={1}
                   disabled={hasInterrupt}
-                  className="flex-1 bg-transparent text-sm resize-none outline-none py-1 min-h-[28px] max-h-[160px] disabled:cursor-not-allowed"
+                  className="flex-1 bg-transparent resize-none outline-none py-1 min-h-[28px] max-h-[160px] disabled:cursor-not-allowed"
                   style={{
                     color: "var(--text)",
                     fontFamily: "var(--font-body)",
                     caretColor: "var(--accent)",
+                    fontSize: "15px",
                   }}
                   onFocus={e => {
                     const parent = e.currentTarget.parentElement;
@@ -1494,7 +1505,7 @@ export default function ChatInterface() {
 
               {threadId && (
                 <p
-                  className="text-[10px] mt-1.5 ml-1 truncate"
+                  className="text-[13px] mt-1.5 ml-1 truncate"
                   style={{ color: "var(--text-muted)", fontFamily: "var(--font-mono)" }}
                 >
                   {threadId}
@@ -1543,7 +1554,7 @@ export default function ChatInterface() {
                   {artifactModal.name}
                 </span>
                 <span
-                  className="text-[9px] uppercase tracking-widest px-2 py-0.5 rounded-full shrink-0"
+                  className="text-[12px] uppercase tracking-widest px-2 py-0.5 rounded-full shrink-0"
                   style={{
                     color: "var(--text-muted)",
                     border: "1px solid var(--border-bright)",
@@ -1619,16 +1630,25 @@ export default function ChatInterface() {
                   title={artifactModal.name}
                 />
               ) : (
-                <pre
-                  className="w-full h-full overflow-auto text-sm px-6 py-5 leading-relaxed whitespace-pre-wrap break-words"
-                  style={{
-                    color: "var(--text-secondary)",
-                    fontFamily: "var(--font-mono)",
-                    background: "var(--bg)",
-                  }}
-                >
-                  {formattedContent}
-                </pre>
+                <div className="w-full h-full overflow-auto" style={{ background: "#272822" }}>
+                  <SyntaxHighlighter
+                    language={EXT_TO_LANG[ext] ?? "text"}
+                    style={okaidia}
+                    customStyle={{
+                      margin: 0,
+                      borderRadius: 0,
+                      border: "none",
+                      minHeight: "100%",
+                      fontSize: "0.8125rem",
+                      lineHeight: "1.65",
+                      padding: "1.25rem 1.5rem",
+                    }}
+                    codeTagProps={{ style: { fontFamily: "var(--font-mono)" } }}
+                    wrapLongLines={false}
+                  >
+                    {formattedContent}
+                  </SyntaxHighlighter>
+                </div>
               )}
             </div>
           </div>
@@ -1685,7 +1705,7 @@ export default function ChatInterface() {
                   {name}
                 </span>
                 <span
-                  className="text-[9px] uppercase tracking-widest px-2 py-0.5 rounded-full shrink-0"
+                  className="text-[12px] uppercase tracking-widest px-2 py-0.5 rounded-full shrink-0"
                   style={{
                     color: "var(--text-muted)",
                     border: "1px solid var(--border-bright)",
@@ -1696,7 +1716,7 @@ export default function ChatInterface() {
                 </span>
                 {isEditing && (
                   <span
-                    className="text-[9px] px-2 py-0.5 rounded-full shrink-0"
+                    className="text-[12px] px-2 py-0.5 rounded-full shrink-0"
                     style={{
                       color: "var(--yellow)",
                       border: "1px solid rgba(200,152,48,0.3)",
@@ -1816,16 +1836,25 @@ export default function ChatInterface() {
                   title={name}
                 />
               ) : (
-                <pre
-                  className="w-full h-full overflow-auto text-sm px-6 py-5 leading-relaxed whitespace-pre-wrap break-words"
-                  style={{
-                    color: "var(--text-secondary)",
-                    fontFamily: "var(--font-mono)",
-                    background: "var(--bg)",
-                  }}
-                >
-                  {displayContent}
-                </pre>
+                <div className="w-full h-full overflow-auto" style={{ background: "#272822" }}>
+                  <SyntaxHighlighter
+                    language={EXT_TO_LANG[ext] ?? "text"}
+                    style={okaidia}
+                    customStyle={{
+                      margin: 0,
+                      borderRadius: 0,
+                      border: "none",
+                      minHeight: "100%",
+                      fontSize: "0.8125rem",
+                      lineHeight: "1.65",
+                      padding: "1.25rem 1.5rem",
+                    }}
+                    codeTagProps={{ style: { fontFamily: "var(--font-mono)" } }}
+                    wrapLongLines={false}
+                  >
+                    {displayContent}
+                  </SyntaxHighlighter>
+                </div>
               )}
             </div>
           </div>

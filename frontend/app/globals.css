@@ -44,8 +44,8 @@ body {
   background: var(--bg);
   color: var(--text);
   font-family: var(--font-body);
-  font-size: 15px;
-  line-height: 1.65;
+  font-size: 16px;
+  line-height: 1.7;
 }
 
 /* ── Scrollbar ── */
@@ -160,19 +160,19 @@ body {
   background: #0A0C12;
   border: 1px solid var(--border-bright);
   border-radius: 0 0 8px 8px;
-  padding: 0.8rem 1rem;
+  padding: 0.85rem 1.1rem;
   overflow-x: auto;
-  font-size: 12.5px;
+  font-size: 13.5px;
   margin: 0;
-  line-height: 1.6;
+  line-height: 1.65;
   font-family: var(--font-mono);
 }
 .prose code:not(pre code) {
   background: rgba(232, 151, 58, 0.08);
   border: 1px solid rgba(232, 151, 58, 0.15);
   border-radius: 4px;
-  padding: 1px 6px;
-  font-size: 12px;
+  padding: 1px 7px;
+  font-size: 13px;
   color: var(--accent-bright);
   font-family: var(--font-mono);
 }
@@ -223,7 +223,7 @@ body {
   width: 100%;
   border-collapse: collapse;
   margin: 0.6rem 0;
-  font-size: 12.5px;
+  font-size: 13.5px;
 }
 .prose thead {
   background: var(--surface-elevated);
@@ -254,6 +254,10 @@ body {
 .prose del {
   color: var(--text-muted);
 }
+
+/* ── Scale up Tailwind's small text classes ── */
+.text-xs { font-size: 0.82rem !important; }    /* 12px → ~13px */
+.text-sm { font-size: 0.925rem !important; }   /* 14px → ~15px */
 
 /* ── Textarea placeholder ── */
 textarea::placeholder {
@@ -286,9 +290,9 @@ textarea::placeholder {
   display: inline-flex;
   align-items: center;
   gap: 0.35rem;
-  padding: 0.3rem 0.75rem;
+  padding: 0.35rem 0.85rem;
   border-radius: 8px;
-  font-size: 12px;
+  font-size: 13px;
   font-family: var(--font-body);
   font-weight: 500;
   border: 1px solid var(--border);

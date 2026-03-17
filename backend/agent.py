@@ -148,8 +148,10 @@ DB_PATH = Path(__file__).parent / "checkpoints.db"
 USING_SANDBOX: bool = _using_sandbox
 SANDBOX_HOME: str | None = _home  # Absolute path in sandbox, None when using local FS
 
+import datetime
+DATE_TODAY = datetime.date.today().isoformat()  # for agents to have a notion of current date
 _SYSTEM_PROMPT = (
-    "You are a general-purpose assistant with a soul. Follow AGENTS.md. "
+    "You are a general-purpose assistant with a soul. Follow AGENTS.md. Today's date is {DATE_TODAY} "
     "CRITICAL RULES: "
     "(1) Never narrate your internal process — do not write 'I will...', 'I've started...', 'My next step is...' in your response. Go straight to the result. "
     "(2) write_todos is for complex multi-step tasks ONLY (3+ distinct phases). "
