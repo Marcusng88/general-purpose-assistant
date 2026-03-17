@@ -37,3 +37,10 @@ writing_agent = {
     "tools": [],
     "skills": [SKILLS_DIR],
 }
+
+# Derived from definitions — keeps streaming and api layers in sync automatically
+SUBAGENT_NAMES: set[str] = {
+    research_agent["name"],
+    code_agent["name"],
+    writing_agent["name"],
+}
