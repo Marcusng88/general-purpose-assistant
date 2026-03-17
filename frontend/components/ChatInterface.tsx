@@ -76,6 +76,9 @@ export default function ChatInterface() {
   const [hasInterrupt, setHasInterrupt] = useState(false);
   const [threadHistory, setThreadHistory] = useState<HistoryEntry[]>([]);
   const [showHistory, setShowHistory] = useState(false);
+  const [showArtifacts, setShowArtifacts] = useState(false);
+  const [artifactFiles, setArtifactFiles] = useState<{ path: string; name: string }[]>([]);
+  const [artifactModal, setArtifactModal] = useState<{ path: string; name: string; content: string } | null>(null);
   // Message queue — messages sent while a stream is in progress
   const [queuedCount, setQueuedCount] = useState(0);
 
@@ -740,6 +743,38 @@ export default function ChatInterface() {
       });
   };
 
+  /* ── Artifacts ── */
+  const loadArtifacts = async () => {
+    if (showArtifacts) {
+      setShowArtifacts(false);
+      return;
+    }
+    try {
+      const res = await fetch(`${BACKEND_URL}/workspace`);
+      const data = await res.json();
+      setArtifactFiles(data.files ?? []);
+    } catch {
+      setArtifactFiles([]);
+    }
+    setShowArtifacts(true);
+  };
+
+  const openArtifactModal = async (file: { path: string; name: string }) => {
+    const ext = file.name.split(".").pop()?.toLowerCase() ?? "";
+    const isMedia = ["png", "jpg", "jpeg", "gif", "webp", "bmp", "ico", "pdf"].includes(ext);
+    if (isMedia) {
+      setArtifactModal({ ...file, content: "" });
+      return;
+    }
+    try {
+      const res = await fetch(`${BACKEND_URL}/workspace/content?path=${encodeURIComponent(file.path)}`);
+      const text = await res.text();
+      setArtifactModal({ ...file, content: text });
+    } catch {
+      setArtifactModal({ ...file, content: "Failed to load file." });
+    }
+  };
+
   /* ── New chat ── */
   const handleNewChat = () => {
     setMessages([]);
@@ -757,7 +792,7 @@ export default function ChatInterface() {
   const showOverview = messages.length === 0;
 
   return (
-    <div className="flex flex-col h-screen bg-[#0f0f0f]">
+    <><div className="flex flex-col h-screen bg-[#0f0f0f]">
       {/* ── Header ── */}
       <header className="flex items-center justify-between px-5 py-3 border-b border-zinc-800 shrink-0">
         <div className="flex items-center gap-2">
@@ -767,6 +802,17 @@ export default function ChatInterface() {
           </span>
         </div>
         <div className="flex items-center gap-2">
+          <button
+            onClick={loadArtifacts}
+            title="View workspace artifacts"
+            className={`text-xs border px-3 py-1.5 rounded-lg transition-colors ${
+              showArtifacts
+                ? "text-indigo-400 border-indigo-600 hover:border-indigo-400"
+                : "text-zinc-500 hover:text-zinc-300 border-zinc-700 hover:border-zinc-500"
+            }`}
+          >
+            Artifacts
+          </button>
           {threadId && (
             <button
               onClick={loadHistory}
@@ -787,6 +833,57 @@ export default function ChatInterface() {
 
       {/* ── Body ── */}
       <div className="flex flex-1 overflow-hidden">
+        {/* ── Artifacts panel ── */}
+        {showArtifacts && (
+          <aside className="w-64 shrink-0 border-r border-zinc-800 flex flex-col bg-[#0d0d0d]">
+            <div className="flex items-center justify-between px-4 py-3 border-b border-zinc-800">
+              <span className="text-xs font-medium text-zinc-400">Workspace Artifacts</span>
+              <button
+                onClick={() => setShowArtifacts(false)}
+                className="text-zinc-600 hover:text-zinc-400 text-sm leading-none transition-colors"
+              >
+                ✕
+              </button>
+            </div>
+            <div className="flex-1 overflow-y-auto py-1">
+              {artifactFiles.length === 0 ? (
+                <p className="text-xs text-zinc-600 px-4 py-3">No artifacts found.</p>
+              ) : (
+                artifactFiles.map((file) => {
+                  const ext = file.name.split(".").pop()?.toLowerCase() ?? "";
+                  const icon =
+                    ext === "svg" || ["png","jpg","jpeg","gif","webp","bmp","ico"].includes(ext) ? "🖼"
+                    : ext === "html" || ext === "htm" ? "🌐"
+                    : ext === "pdf" ? "📄"
+                    : ext === "json" ? "{ }"
+                    : ext === "csv" ? "📊"
+                    : ["py","js","ts","tsx","jsx","sh","bash","css","scss"].includes(ext) ? "💻"
+                    : ext === "md" ? "📝"
+                    : "📄";
+                  return (
+                    <button
+                      key={file.path}
+                      onClick={() => openArtifactModal(file)}
+                      className="w-full text-left px-4 py-2.5 hover:bg-zinc-800/60 transition-colors border-b border-zinc-800/50 last:border-0 group"
+                    >
+                      <div className="flex items-center gap-2">
+                        <span className="text-sm shrink-0">{icon}</span>
+                        <div className="min-w-0">
+                          <div className="text-xs font-medium text-zinc-300 truncate group-hover:text-zinc-100 transition-colors">
+                            {file.name}
+                          </div>
+                          <div className="text-[10px] text-zinc-600 mt-0.5 uppercase tracking-wide">{ext || "file"}</div>
+                        </div>
+                        <span className="ml-auto text-zinc-700 group-hover:text-zinc-500 text-xs shrink-0">↗</span>
+                      </div>
+                    </button>
+                  );
+                })
+              )}
+            </div>
+          </aside>
+        )}
+
         {/* ── Time travel history sidebar ── */}
         {showHistory && (
           <aside className="w-60 shrink-0 border-r border-zinc-800 flex flex-col bg-[#0d0d0d]">
@@ -975,7 +1072,7 @@ export default function ChatInterface() {
 
               {threadId && (
                 <p className="text-[11px] text-zinc-700 mt-1.5 ml-1">
-                  Thread: {threadId.slice(0, 8)}…
+                  Thread: {threadId}
                 </p>
               )}
             </div>
@@ -983,5 +1080,92 @@ export default function ChatInterface() {
         </div>
       </div>
     </div>
+
+    {/* ── Artifact modal ── */}
+    {artifactModal && (() => {
+      const ext = artifactModal.name.split(".").pop()?.toLowerCase() ?? "";
+      const fileUrl = `${BACKEND_URL}/workspace/content?path=${encodeURIComponent(artifactModal.path)}`;
+      const isImage = ["png","jpg","jpeg","gif","webp","bmp","ico"].includes(ext);
+      const isPdf = ext === "pdf";
+      const isSvg = ext === "svg";
+      const isHtml = ext === "html" || ext === "htm";
+      const isJson = ext === "json";
+
+      let formattedContent = artifactModal.content;
+      if (isJson) {
+        try { formattedContent = JSON.stringify(JSON.parse(artifactModal.content), null, 2); } catch { /* leave as-is */ }
+      }
+
+      return (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 backdrop-blur-sm"
+          onClick={(e) => { if (e.target === e.currentTarget) setArtifactModal(null); }}
+        >
+          <div className="relative flex flex-col bg-[#111] border border-zinc-700 rounded-2xl shadow-2xl w-[90vw] h-[88vh] max-w-6xl overflow-hidden">
+            {/* Modal header */}
+            <div className="flex items-center justify-between px-5 py-3 border-b border-zinc-800 shrink-0">
+              <div className="flex items-center gap-3 min-w-0">
+                <span className="text-zinc-100 text-sm font-medium truncate">{artifactModal.name}</span>
+                <span className="text-[10px] uppercase tracking-widest text-zinc-600 border border-zinc-700 px-2 py-0.5 rounded-full shrink-0">
+                  {ext || "file"}
+                </span>
+              </div>
+              <div className="flex items-center gap-2 shrink-0 ml-4">
+                <a
+                  href={fileUrl}
+                  download={artifactModal.name}
+                  className="text-xs text-zinc-500 hover:text-zinc-300 border border-zinc-700 hover:border-zinc-500 px-3 py-1.5 rounded-lg transition-colors"
+                >
+                  Download
+                </a>
+                <button
+                  onClick={() => setArtifactModal(null)}
+                  className="text-zinc-500 hover:text-zinc-200 text-lg leading-none transition-colors w-8 h-8 flex items-center justify-center rounded-lg hover:bg-zinc-800"
+                >
+                  ✕
+                </button>
+              </div>
+            </div>
+
+            {/* Modal body */}
+            <div className="flex-1 overflow-hidden">
+              {isImage ? (
+                <div className="w-full h-full flex items-center justify-center p-8 bg-zinc-950/50">
+                  {/* eslint-disable-next-line @next/next/no-img-element */}
+                  <img
+                    src={fileUrl}
+                    alt={artifactModal.name}
+                    className="max-w-full max-h-full object-contain rounded-lg"
+                  />
+                </div>
+              ) : isPdf ? (
+                <iframe
+                  src={fileUrl}
+                  className="w-full h-full border-0"
+                  title={artifactModal.name}
+                />
+              ) : isSvg ? (
+                <div
+                  className="w-full h-full flex items-center justify-center p-8 bg-zinc-950/50 overflow-auto"
+                  dangerouslySetInnerHTML={{ __html: artifactModal.content }}
+                />
+              ) : isHtml ? (
+                <iframe
+                  srcDoc={artifactModal.content}
+                  sandbox="allow-scripts allow-forms allow-pointer-lock"
+                  className="w-full h-full border-0"
+                  title={artifactModal.name}
+                />
+              ) : (
+                <pre className="w-full h-full overflow-auto text-sm text-zinc-300 px-6 py-5 leading-relaxed whitespace-pre-wrap break-words font-mono bg-transparent">
+                  {formattedContent}
+                </pre>
+              )}
+            </div>
+          </div>
+        </div>
+      );
+    })()}
+    </>
   );
 }

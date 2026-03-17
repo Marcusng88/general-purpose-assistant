@@ -1,5 +1,5 @@
 ---
-name: ckm:design
+name: ckmdesign
 description: "Comprehensive design skill: brand identity, design tokens, UI styling, logo generation (55 styles, Gemini AI), corporate identity program (50 deliverables, CIP mockups), HTML presentations (Chart.js), banner design (22 styles, social/ads/web/print), icon design (15 styles, SVG, Gemini 3.1 Pro), social photos (HTML→screenshot, multi-platform). Actions: design logo, create CIP, generate mockups, build slides, design banner, generate icon, create social photos, social media images, brand identity, design system. Platforms: Facebook, Twitter, LinkedIn, YouTube, Instagram, Pinterest, TikTok, Threads, Google Ads."
 argument-hint: "[design-type] [context]"
 license: MIT
@@ -43,25 +43,27 @@ Unified design skill: brand, tokens, UI, logo, CIP, slides, banners, social phot
 
 ### Logo: Generate Design Brief
 
-```bash
-python3 ~/.claude/skills/design/scripts/logo/search.py "tech startup modern" --design-brief -p "BrandName"
+Use the `run_script` tool:
+```
+run_script("backend/skills/ckmdesign/scripts/logo/search.py", ["tech startup modern", "--design-brief", "-p", "BrandName"])
 ```
 
 ### Logo: Search Styles/Colors/Industries
 
-```bash
-python3 ~/.claude/skills/design/scripts/logo/search.py "minimalist clean" --domain style
-python3 ~/.claude/skills/design/scripts/logo/search.py "tech professional" --domain color
-python3 ~/.claude/skills/design/scripts/logo/search.py "healthcare medical" --domain industry
+```
+run_script("backend/skills/ckmdesign/scripts/logo/search.py", ["minimalist clean", "--domain", "style"])
+run_script("backend/skills/ckmdesign/scripts/logo/search.py", ["tech professional", "--domain", "color"])
+run_script("backend/skills/ckmdesign/scripts/logo/search.py", ["healthcare medical", "--domain", "industry"])
 ```
 
 ### Logo: Generate with AI
 
 **ALWAYS** generate output logo images with white background.
 
-```bash
-python3 ~/.claude/skills/design/scripts/logo/generate.py --brand "TechFlow" --style minimalist --industry tech
-python3 ~/.claude/skills/design/scripts/logo/generate.py --prompt "coffee shop vintage badge" --style vintage
+Use the `run_script` tool:
+```
+run_script("backend/skills/ckmdesign/scripts/logo/generate.py", ["--brand", "TechFlow", "--style", "minimalist", "--industry", "tech"])
+run_script("backend/skills/ckmdesign/scripts/logo/generate.py", ["--prompt", "coffee shop vintage badge", "--style", "vintage"])
 ```
 
 **IMPORTANT:** When scripts fail, try to fix them directly.
@@ -74,41 +76,38 @@ After generation, **ALWAYS** ask user about HTML preview via `AskUserQuestion`. 
 
 ### CIP: Generate Brief
 
-```bash
-python3 ~/.claude/skills/design/scripts/cip/search.py "tech startup" --cip-brief -b "BrandName"
+```
+run_script("backend/skills/ckmdesign/scripts/cip/search.py", ["tech startup", "--cip-brief", "-b", "BrandName"])
 ```
 
 ### CIP: Search Domains
 
-```bash
-python3 ~/.claude/skills/design/scripts/cip/search.py "business card letterhead" --domain deliverable
-python3 ~/.claude/skills/design/scripts/cip/search.py "luxury premium elegant" --domain style
-python3 ~/.claude/skills/design/scripts/cip/search.py "hospitality hotel" --domain industry
-python3 ~/.claude/skills/design/scripts/cip/search.py "office reception" --domain mockup
+```
+run_script("backend/skills/ckmdesign/scripts/cip/search.py", ["business card letterhead", "--domain", "deliverable"])
+run_script("backend/skills/ckmdesign/scripts/cip/search.py", ["luxury premium elegant", "--domain", "style"])
+run_script("backend/skills/ckmdesign/scripts/cip/search.py", ["hospitality hotel", "--domain", "industry"])
+run_script("backend/skills/ckmdesign/scripts/cip/search.py", ["office reception", "--domain", "mockup"])
 ```
 
 ### CIP: Generate Mockups
 
-```bash
+```
 # With logo (RECOMMENDED)
-python3 ~/.claude/skills/design/scripts/cip/generate.py --brand "TopGroup" --logo /path/to/logo.png --deliverable "business card" --industry "consulting"
+run_script("backend/skills/ckmdesign/scripts/cip/generate.py", ["--brand", "TopGroup", "--logo", "/path/to/logo.png", "--deliverable", "business card", "--industry", "consulting"])
 
 # Full CIP set
-python3 ~/.claude/skills/design/scripts/cip/generate.py --brand "TopGroup" --logo /path/to/logo.png --industry "consulting" --set
-
-# Pro model (4K text)
-python3 ~/.claude/skills/design/scripts/cip/generate.py --brand "TopGroup" --logo logo.png --deliverable "business card" --model pro
+run_script("backend/skills/ckmdesign/scripts/cip/generate.py", ["--brand", "TopGroup", "--logo", "/path/to/logo.png", "--industry", "consulting", "--set"])
 
 # Without logo
-python3 ~/.claude/skills/design/scripts/cip/generate.py --brand "TechFlow" --deliverable "business card" --no-logo-prompt
+run_script("backend/skills/ckmdesign/scripts/cip/generate.py", ["--brand", "TechFlow", "--deliverable", "business card", "--no-logo-prompt"])
 ```
 
 Models: `flash` (default, `gemini-2.5-flash-image`), `pro` (`gemini-3-pro-image-preview`)
 
 ### CIP: Render HTML Presentation
 
-```bash
-python3 ~/.claude/skills/design/scripts/cip/render-html.py --brand "TopGroup" --industry "consulting" --images /path/to/cip-output
+```
+run_script("backend/skills/ckmdesign/scripts/cip/render-html.py", ["--brand", "TopGroup", "--industry", "consulting", "--images", "/path/to/cip-output"])
 ```
 
 **Tip:** If no logo exists, use Logo Design section above first.
@@ -182,22 +181,22 @@ Load `references/banner-sizes-and-styles.md` for complete sizes and styles refer
 
 ### Icon: Generate Single Icon
 
-```bash
-python3 ~/.claude/skills/design/scripts/icon/generate.py --prompt "settings gear" --style outlined
-python3 ~/.claude/skills/design/scripts/icon/generate.py --prompt "shopping cart" --style filled --color "#6366F1"
-python3 ~/.claude/skills/design/scripts/icon/generate.py --name "dashboard" --category navigation --style duotone
+```
+run_script("backend/skills/ckmdesign/scripts/icon/generate.py", ["--prompt", "settings gear", "--style", "outlined"])
+run_script("backend/skills/ckmdesign/scripts/icon/generate.py", ["--prompt", "shopping cart", "--style", "filled", "--color", "#6366F1"])
+run_script("backend/skills/ckmdesign/scripts/icon/generate.py", ["--name", "dashboard", "--category", "navigation", "--style", "duotone"])
 ```
 
 ### Icon: Generate Batch Variations
 
-```bash
-python3 ~/.claude/skills/design/scripts/icon/generate.py --prompt "cloud upload" --batch 4 --output-dir ./icons
+```
+run_script("backend/skills/ckmdesign/scripts/icon/generate.py", ["--prompt", "cloud upload", "--batch", "4", "--output-dir", "./icons"])
 ```
 
 ### Icon: Multi-size Export
 
-```bash
-python3 ~/.claude/skills/design/scripts/icon/generate.py --prompt "user profile" --sizes "16,24,32,48" --output-dir ./icons
+```
+run_script("backend/skills/ckmdesign/scripts/icon/generate.py", ["--prompt", "user profile", "--sizes", "16,24,32,48", "--output-dir", "./icons"])
 ```
 
 ### Icon: Top Styles
@@ -291,10 +290,9 @@ Load `references/social-photos-design.md` for sizes, templates, best practices.
 
 ## Setup
 
-```bash
-export GEMINI_API_KEY="your-key"  # https://aistudio.google.com/apikey
-pip install google-genai pillow
-```
+`GEMINI_API_KEY` must be set in `backend/.env`. The `google-genai` package is already installed in the project venv.
+
+**Script base path:** `backend/skills/ckmdesign/scripts/` — always use `run_script` tool with paths relative to project root.
 
 ## Integration
 

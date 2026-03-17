@@ -23,7 +23,7 @@ async function proxy(req: NextRequest, pathSegments: string[]) {
     init.duplex = "half"; // required for streaming request body
   }
 
-  const upstream = await fetch(`${BACKEND}/${path}`, init);
+  const upstream = await fetch(`${BACKEND}/${path}${req.nextUrl.search}`, init);
 
   // Pass response headers through; ensure SSE headers are set
   const responseHeaders = new Headers();

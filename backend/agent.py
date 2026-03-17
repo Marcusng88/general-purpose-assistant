@@ -7,21 +7,21 @@ from langgraph.checkpoint.memory import MemorySaver
 from langgraph.store.memory import InMemoryStore
 
 from config import get_settings
-from tools import web_search, run_code
+from tools import web_search, run_code, run_script
 from subagents import research_agent, code_agent, writing_agent
 
-# Project root is one level up from backend/
-ROOT = str(Path(__file__).parent.parent)
+# Workspace is the agent's sandboxed directory — all file operations are jailed here
+WORKSPACE = str(Path(__file__).parent / "workspace")
 
-backend = FilesystemBackend(root_dir=ROOT, virtual_mode=True)
+backend = FilesystemBackend(root_dir=WORKSPACE, virtual_mode=True)
 
 store = InMemoryStore()
 
 middleware = MemoryMiddleware(
     backend=backend,
     sources=[
-        "backend/AGENTS.md",
-        "backend/SOUL.md",
+        "AGENTS.md",
+        "SOUL.md",
     ],
 )
 
@@ -47,10 +47,10 @@ agent = create_deep_agent(
         "The artifact tags are parsed by the system and rendered as visual output in the UI — this IS how you create visuals. "
         "(4) For any visualization request: skip write_todos entirely. Immediately load the skill, then produce the artifact. "
     ),
-    tools=[web_search, run_code],
+    tools=[web_search, run_code, run_script],
     middleware=[middleware],
     subagents=[research_agent, code_agent, writing_agent],
-    skills=["backend/skills/"],
+    skills=["skills/"],
     backend=backend,
     store=store,
     checkpointer=MemorySaver(),

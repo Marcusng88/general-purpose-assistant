@@ -2,10 +2,13 @@
 
 import asyncio
 import json
+import mimetypes
 import uuid
+from pathlib import Path
 from typing import Annotated, Any, AsyncGenerator
 
-from fastapi import APIRouter, Depends, Request
+from fastapi import APIRouter, Depends, HTTPException, Query, Request
+from fastapi.responses import Response
 
 from schemas import (
     ChatRequest,
@@ -15,6 +18,10 @@ from schemas import (
     TimeTravelRequest,
 )
 from streaming import sse_response, stream_agent_events
+
+WORKSPACE = Path(__file__).parent / "workspace"
+_EXCLUDED_NAMES = {"AGENTS.md", "SOUL.md", "SKILL.md"}
+_EXCLUDED_DIRS = {"skills"}
 
 router = APIRouter()
 
@@ -132,6 +139,43 @@ async def get_thread_history(thread_id: str, agent: AgentDep) -> ThreadHistoryRe
         history = []
 
     return ThreadHistoryResponse(history=history)
+
+
+@router.get("/workspace")
+async def list_workspace_files() -> dict:
+    """List all artifact files in the workspace, excluding skills/, AGENTS.md, and SOUL.md."""
+    files = []
+    if WORKSPACE.exists():
+        for path in sorted(WORKSPACE.rglob("*")):
+            if not path.is_file():
+                continue
+            rel = path.relative_to(WORKSPACE)
+            parts = rel.parts
+            # Skip files inside excluded dirs or with excluded names
+            if any(p in _EXCLUDED_DIRS for p in parts[:-1]):
+                continue
+            if parts[-1] in _EXCLUDED_NAMES:
+                continue
+            files.append({"path": rel.as_posix(), "name": path.name})
+    return {"files": files}
+
+
+@router.get("/workspace/content")
+async def get_workspace_file(path: str = Query(...)) -> Response:
+    """Return the content of a workspace file by relative path."""
+    # Sanitize: resolve and ensure it stays inside WORKSPACE
+    try:
+        target = (WORKSPACE / path).resolve()
+        target.relative_to(WORKSPACE.resolve())  # raises ValueError if outside
+    except (ValueError, Exception):
+        raise HTTPException(status_code=400, detail="Invalid path")
+
+    if not target.exists() or not target.is_file():
+        raise HTTPException(status_code=404, detail="File not found")
+
+    content = target.read_bytes()
+    mime, _ = mimetypes.guess_type(str(target))
+    return Response(content=content, media_type=mime or "application/octet-stream")
 
 
 @router.get("/health", response_model=HealthResponse)

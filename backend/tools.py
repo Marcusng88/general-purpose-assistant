@@ -1,8 +1,11 @@
 import subprocess
 import sys
+from pathlib import Path
 from langchain_core.tools import tool
 
 from config import get_settings
+
+ROOT = Path(__file__).parent / "workspace"
 
 
 @tool
@@ -35,5 +38,37 @@ def run_code(code: str) -> str:
         return output.strip() or "(no output)"
     except subprocess.TimeoutExpired:
         return "Error: code execution timed out after 30 seconds."
+    except Exception as e:
+        return f"Error: {e}"
+
+
+@tool
+def run_script(script_path: str, script_args: str = "") -> str:
+    """Run a Python script file by path (relative to project root) with optional arguments.
+    Use this instead of run_code when executing skill scripts like logo/generate.py.
+    Pass script_args as a space-separated string, e.g. script_args="--brand Marcus --style modern".
+    Example: run_script("backend/skills/ckmdesign/scripts/logo/generate.py", "--brand Marcus --style modern")
+    """
+    full_path = ROOT / script_path
+    if not full_path.exists():
+        return f"Error: Script not found at {full_path}. Check the path."
+
+    import shlex
+    parsed_args = shlex.split(script_args) if script_args else []
+    cmd = [sys.executable, str(full_path)] + parsed_args
+    try:
+        result = subprocess.run(
+            cmd,
+            capture_output=True,
+            text=True,
+            timeout=120,
+            cwd=str(ROOT),
+        )
+        output = result.stdout
+        if result.stderr:
+            output += f"\nSTDERR:\n{result.stderr}"
+        return output.strip() or "(no output)"
+    except subprocess.TimeoutExpired:
+        return "Error: script execution timed out after 120 seconds."
     except Exception as e:
         return f"Error: {e}"
