@@ -106,6 +106,15 @@ export default function ChatInterface() {
     if (threadId) localStorage.setItem(THREAD_KEY, threadId);
   }, [threadId]);
 
+  /* ── refresh artifact list when a stream finishes and the sidebar is open ── */
+  useEffect(() => {
+    if (isStreaming || !showArtifacts) return;
+    fetch(`${BACKEND_URL}/workspace`)
+      .then((r) => r.json())
+      .then((d) => setArtifactFiles(d.files ?? []))
+      .catch(() => {});
+  }, [isStreaming, showArtifacts]);
+
   /* ── auto-scroll on new content ── */
   useEffect(() => {
     bottomRef.current?.scrollIntoView({ behavior: "smooth" });
@@ -759,6 +768,13 @@ export default function ChatInterface() {
     setShowArtifacts(true);
   };
 
+  const deleteArtifact = async (e: React.MouseEvent, file: { path: string; name: string }) => {
+    e.stopPropagation();
+    await fetch(`${BACKEND_URL}/workspace/content?path=${encodeURIComponent(file.path)}`, { method: "DELETE" });
+    setArtifactFiles((prev) => prev.filter((f) => f.path !== file.path));
+    if (artifactModal?.path === file.path) setArtifactModal(null);
+  };
+
   const openArtifactModal = async (file: { path: string; name: string }) => {
     const ext = file.name.split(".").pop()?.toLowerCase() ?? "";
     const isMedia = ["png", "jpg", "jpeg", "gif", "webp", "bmp", "ico", "pdf"].includes(ext);
@@ -861,22 +877,29 @@ export default function ChatInterface() {
                     : ext === "md" ? "📝"
                     : "📄";
                   return (
-                    <button
+                    <div
                       key={file.path}
+                      className="flex items-center px-4 py-2.5 hover:bg-zinc-800/60 transition-colors border-b border-zinc-800/50 last:border-0 group cursor-pointer"
                       onClick={() => openArtifactModal(file)}
-                      className="w-full text-left px-4 py-2.5 hover:bg-zinc-800/60 transition-colors border-b border-zinc-800/50 last:border-0 group"
                     >
-                      <div className="flex items-center gap-2">
-                        <span className="text-sm shrink-0">{icon}</span>
-                        <div className="min-w-0">
-                          <div className="text-xs font-medium text-zinc-300 truncate group-hover:text-zinc-100 transition-colors">
-                            {file.name}
-                          </div>
-                          <div className="text-[10px] text-zinc-600 mt-0.5 uppercase tracking-wide">{ext || "file"}</div>
+                      <span className="text-sm shrink-0 mr-2">{icon}</span>
+                      <div className="min-w-0 flex-1">
+                        <div className="text-xs font-medium text-zinc-300 truncate group-hover:text-zinc-100 transition-colors">
+                          {file.name}
                         </div>
-                        <span className="ml-auto text-zinc-700 group-hover:text-zinc-500 text-xs shrink-0">↗</span>
+                        <div className="text-[10px] text-zinc-600 mt-0.5 uppercase tracking-wide">{ext || "file"}</div>
                       </div>
-                    </button>
+                      <div className="flex items-center gap-1.5 ml-2 shrink-0">
+                        <span className="text-zinc-700 group-hover:text-zinc-500 text-xs">↗</span>
+                        <button
+                          onClick={(e) => deleteArtifact(e, file)}
+                          title="Delete artifact"
+                          className="opacity-0 group-hover:opacity-100 text-zinc-600 hover:text-red-400 transition-all text-xs w-5 h-5 flex items-center justify-center rounded hover:bg-red-400/10"
+                        >
+                          🗑
+                        </button>
+                      </div>
+                    </div>
                   );
                 })
               )}
@@ -1118,6 +1141,14 @@ export default function ChatInterface() {
                 >
                   Download
                 </a>
+                <button
+                  onClick={(e) => {
+                    deleteArtifact(e, { path: artifactModal.path, name: artifactModal.name });
+                  }}
+                  className="text-xs text-zinc-500 hover:text-red-400 border border-zinc-700 hover:border-red-500/50 px-3 py-1.5 rounded-lg transition-colors"
+                >
+                  Delete
+                </button>
                 <button
                   onClick={() => setArtifactModal(null)}
                   className="text-zinc-500 hover:text-zinc-200 text-lg leading-none transition-colors w-8 h-8 flex items-center justify-center rounded-lg hover:bg-zinc-800"

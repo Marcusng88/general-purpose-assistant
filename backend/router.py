@@ -178,6 +178,22 @@ async def get_workspace_file(path: str = Query(...)) -> Response:
     return Response(content=content, media_type=mime or "application/octet-stream")
 
 
+@router.delete("/workspace/content")
+async def delete_workspace_file(path: str = Query(...)) -> dict:
+    """Delete a workspace file by relative path."""
+    try:
+        target = (WORKSPACE / path).resolve()
+        target.relative_to(WORKSPACE.resolve())
+    except (ValueError, Exception):
+        raise HTTPException(status_code=400, detail="Invalid path")
+
+    if not target.exists() or not target.is_file():
+        raise HTTPException(status_code=404, detail="File not found")
+
+    target.unlink()
+    return {"deleted": path}
+
+
 @router.get("/health", response_model=HealthResponse)
 async def health() -> HealthResponse:
     return HealthResponse(status="ok")

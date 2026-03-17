@@ -1,8 +1,18 @@
 from pathlib import Path
 
-from tools import web_search, run_code
+from config import get_settings
+from tools import web_search
 
 SKILLS_DIR = str(Path(__file__).parent / "skills")
+
+# code_agent gets `execute` from the Daytona sandbox backend automatically.
+# Only add run_code as a fallback tool when no sandbox is configured.
+_settings = get_settings()
+if _settings.daytona_api_key:
+    _code_tools = []
+else:
+    from tools import run_code
+    _code_tools = [run_code]
 
 research_agent = {
     "name": "research_agent",
@@ -20,10 +30,10 @@ code_agent = {
     "description": "Write, execute, debug, and explain code",
     "system_prompt": (
         "You are a coding specialist. Write clean, working code. "
-        "Always run it with run_code to verify before returning. "
+        "Always run it to verify before returning. "
         "Return the final code with a brief explanation."
     ),
-    "tools": [run_code],
+    "tools": _code_tools,
     "skills": [SKILLS_DIR],
 }
 

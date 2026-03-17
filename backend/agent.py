@@ -1,21 +1,56 @@
+import os
 from pathlib import Path
 
 from deepagents import create_deep_agent, MemoryMiddleware
-from deepagents.backends.filesystem import FilesystemBackend
 from langchain_google_genai import ChatGoogleGenerativeAI
-from langgraph.checkpoint.memory import MemorySaver
 from langgraph.store.memory import InMemoryStore
 
 from config import get_settings
-from tools import web_search, run_code, run_script
+from tools import web_search
 from subagents import research_agent, code_agent, writing_agent
 
-# Workspace is the agent's sandboxed directory — all file operations are jailed here
-WORKSPACE = str(Path(__file__).parent / "workspace")
+settings = get_settings()
 
-backend = FilesystemBackend(root_dir=WORKSPACE, virtual_mode=True)
+# ---------------------------------------------------------------------------
+# Backend — Daytona sandbox (remote, isolated) or local filesystem fallback
+# ---------------------------------------------------------------------------
+
+if settings.daytona_api_key:
+    from daytona import Daytona, DaytonaConfig
+    from langchain_daytona import DaytonaSandbox
+
+    _daytona = Daytona(config=DaytonaConfig(api_key=settings.daytona_api_key))
+    _sandbox = _daytona.create()
+    backend = DaytonaSandbox(sandbox=_sandbox)
+    _using_sandbox = True
+else:
+    # No Daytona key yet — fall back to local filesystem jail
+    from deepagents.backends.filesystem import FilesystemBackend
+
+    _WORKSPACE = str(Path(__file__).parent / "workspace")
+    backend = FilesystemBackend(root_dir=_WORKSPACE, virtual_mode=True)
+    _using_sandbox = False
+
+# ---------------------------------------------------------------------------
+# Persistence — SQLite checkpointer (survives restarts)
+# ---------------------------------------------------------------------------
+
+import sqlite3
+from langgraph.checkpoint.sqlite import SqliteSaver
+
+_DB_PATH = Path(__file__).parent / "checkpoints.db"
+_conn = sqlite3.connect(str(_DB_PATH), check_same_thread=False)
+checkpointer = SqliteSaver(_conn)
+
+# ---------------------------------------------------------------------------
+# Store
+# ---------------------------------------------------------------------------
 
 store = InMemoryStore()
+
+# ---------------------------------------------------------------------------
+# Memory middleware — reads AGENTS.md + SOUL.md from workspace
+# ---------------------------------------------------------------------------
 
 middleware = MemoryMiddleware(
     backend=backend,
@@ -25,11 +60,30 @@ middleware = MemoryMiddleware(
     ],
 )
 
+# ---------------------------------------------------------------------------
+# Model
+# ---------------------------------------------------------------------------
+
 model = ChatGoogleGenerativeAI(
     model="gemini-3.1-flash-lite-preview",
-    google_api_key=get_settings().google_api_key,
+    google_api_key=settings.google_api_key,
     streaming=True,
 )
+
+# ---------------------------------------------------------------------------
+# Agent tools — web_search only; sandbox provides execute + filesystem tools
+# automatically. run_code / run_script only added as fallback without sandbox.
+# ---------------------------------------------------------------------------
+
+if _using_sandbox:
+    _tools = [web_search]
+else:
+    from tools import run_code, run_script
+    _tools = [web_search, run_code, run_script]
+
+# ---------------------------------------------------------------------------
+# Agent
+# ---------------------------------------------------------------------------
 
 agent = create_deep_agent(
     model=model,
@@ -47,11 +101,11 @@ agent = create_deep_agent(
         "The artifact tags are parsed by the system and rendered as visual output in the UI — this IS how you create visuals. "
         "(4) For any visualization request: skip write_todos entirely. Immediately load the skill, then produce the artifact. "
     ),
-    tools=[web_search, run_code, run_script],
+    tools=_tools,
     middleware=[middleware],
     subagents=[research_agent, code_agent, writing_agent],
     skills=["skills/"],
     backend=backend,
     store=store,
-    checkpointer=MemorySaver(),
+    checkpointer=checkpointer,
 )
