@@ -11,6 +11,7 @@ import MessageBubble, {
 
 const BACKEND_URL = "/api";
 const THREAD_KEY = "gpa_thread_id";
+const SUBAGENT_NAMES = new Set(["research_agent", "code_agent", "writing_agent"]);
 
 /* ── Helpers ────────────────────────────────────────────────── */
 
@@ -176,24 +177,33 @@ export default function ChatInterface() {
                   prev.map((m) => {
                     if (m.id !== assistantId) return m;
                     const steps: Step[] = m.steps ?? [];
-                    const last = steps[steps.length - 1];
-                    if (last && last.agent === agentName) {
-                      return {
-                        ...m,
-                        steps: [
-                          ...steps.slice(0, -1),
-                          {
-                            agent: agentName,
-                            content: last.content + data.content!,
-                          },
-                        ],
-                      };
-                    }
+                    // Find the last running step for this agent
+                    let found = false;
+                    const updated = [...steps].reverse().map((s) => {
+                      if (
+                        !found &&
+                        s.agent === agentName &&
+                        s.status === "running"
+                      ) {
+                        found = true;
+                        return { ...s, content: s.content + data.content! };
+                      }
+                      return s;
+                    });
+                    updated.reverse();
+                    if (found) return { ...m, steps: updated };
+                    // Fallback: create step if tool_start was missed
                     return {
                       ...m,
                       steps: [
                         ...steps,
-                        { agent: agentName, content: data.content! },
+                        {
+                          id: newId(),
+                          agent: agentName,
+                          content: data.content!,
+                          status: "running" as const,
+                          startedAt: Date.now(),
+                        },
                       ],
                     };
                   })
@@ -204,51 +214,101 @@ export default function ChatInterface() {
             /* ── Tool calling: tool started ── */
             case "tool_start":
               if (data.tool) {
-                const newCall: ToolCall = {
-                  name: data.tool,
-                  tool_call_id:
-                    data.tool_call_id ?? data.tool + "_" + newId(),
-                  args: data.args ?? {},
-                  state: "running",
-                };
-                setMessages((prev) =>
-                  prev.map((m) =>
-                    m.id === assistantId
-                      ? { ...m, toolCalls: [...(m.toolCalls ?? []), newCall] }
-                      : m
-                  )
-                );
+                if (SUBAGENT_NAMES.has(data.tool)) {
+                  // Subagent: create a Step with status tracking
+                  const newStep: Step = {
+                    id: data.tool_call_id ?? data.tool + "_" + newId(),
+                    agent: data.tool,
+                    content: "",
+                    status: "running",
+                    startedAt: Date.now(),
+                  };
+                  setMessages((prev) =>
+                    prev.map((m) =>
+                      m.id === assistantId
+                        ? { ...m, steps: [...(m.steps ?? []), newStep] }
+                        : m
+                    )
+                  );
+                } else {
+                  // Regular tool: add to toolCalls
+                  const newCall: ToolCall = {
+                    name: data.tool,
+                    tool_call_id:
+                      data.tool_call_id ?? data.tool + "_" + newId(),
+                    args: data.args ?? {},
+                    state: "running",
+                  };
+                  setMessages((prev) =>
+                    prev.map((m) =>
+                      m.id === assistantId
+                        ? {
+                            ...m,
+                            toolCalls: [...(m.toolCalls ?? []), newCall],
+                          }
+                        : m
+                    )
+                  );
+                }
               }
               break;
 
             /* ── Tool calling: tool completed ── */
             case "tool_end":
               if (data.tool) {
-                setMessages((prev) =>
-                  prev.map((m) => {
-                    if (m.id !== assistantId) return m;
-                    let updated = false;
-                    const newCalls = [...(m.toolCalls ?? [])]
-                      .reverse()
-                      .map((tc) => {
+                if (SUBAGENT_NAMES.has(data.tool)) {
+                  // Subagent: mark the matching step as completed
+                  const tcId = data.tool_call_id;
+                  setMessages((prev) =>
+                    prev.map((m) => {
+                      if (m.id !== assistantId) return m;
+                      let found = false;
+                      const steps = (m.steps ?? []).map((s) => {
                         if (
-                          !updated &&
-                          tc.name === data.tool &&
-                          tc.state === "running"
+                          !found &&
+                          s.status === "running" &&
+                          (tcId ? s.id === tcId : s.agent === data.tool)
                         ) {
-                          updated = true;
+                          found = true;
                           return {
-                            ...tc,
-                            state: "completed" as const,
-                            result: data.result,
+                            ...s,
+                            status: "completed" as const,
+                            completedAt: Date.now(),
                           };
                         }
-                        return tc;
-                      })
-                      .reverse();
-                    return { ...m, toolCalls: newCalls };
-                  })
-                );
+                        return s;
+                      });
+                      return { ...m, steps };
+                    })
+                  );
+                } else {
+                  // Regular tool: mark the matching toolCall as completed
+                  setMessages((prev) =>
+                    prev.map((m) => {
+                      if (m.id !== assistantId) return m;
+                      let updated = false;
+                      const newCalls = [...(m.toolCalls ?? [])]
+                        .reverse()
+                        .map((tc) => {
+                          if (
+                            !updated &&
+                            tc.name === data.tool &&
+                            tc.state === "running"
+                          ) {
+                            updated = true;
+                            return {
+                              ...tc,
+                              state: "completed" as const,
+                              result: data.result,
+                            };
+                          }
+                          return tc;
+                        })
+                        .reverse();
+                      return { ...m, toolCalls: newCalls };
+                    })
+                  );
+                }
               }
               break;
 

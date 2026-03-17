@@ -1,6 +1,8 @@
+from pathlib import Path
+
 from tools import web_search, run_code
 
-SKILLS_DIR = "../skills/"
+SKILLS_DIR = str(Path(__file__).parent / "skills")
 
 research_agent = {
     "name": "research_agent",

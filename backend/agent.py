@@ -5,6 +5,7 @@ from deepagents.backends.filesystem import FilesystemBackend
 from langchain_google_genai import ChatGoogleGenerativeAI
 from langgraph.store.memory import InMemoryStore
 
+from config import get_settings
 from tools import web_search, run_code
 from subagents import research_agent, code_agent, writing_agent
 
@@ -23,7 +24,10 @@ middleware = MemoryMiddleware(
     ],
 )
 
-model = ChatGoogleGenerativeAI(model="gemini-2.5-flash-lite")
+model = ChatGoogleGenerativeAI(
+    model="gemini-2.5-flash-lite",
+    google_api_key=get_settings().google_api_key,
+)
 
 agent = create_deep_agent(
     model=model,

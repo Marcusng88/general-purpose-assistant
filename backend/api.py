@@ -1,25 +1,42 @@
 import json
 import uuid
+from contextlib import asynccontextmanager
 from typing import AsyncGenerator
 
+import uvicorn
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel
 
-from agent import agent
+from config import get_settings
 
-app = FastAPI(title="General Purpose Assistant API")
+settings = get_settings()
+
+SUBAGENT_NAMES = {"research_agent", "code_agent", "writing_agent"}
+
+
+# ── Lifespan ──────────────────────────────────────────────────
+
+@asynccontextmanager
+async def lifespan(app: FastAPI):
+    # Import agent here so it initialises after .env is loaded
+    from agent import agent as _agent
+    app.state.agent = _agent
+    yield
+
+
+# ── App ───────────────────────────────────────────────────────
+
+app = FastAPI(title="General Purpose Assistant API", lifespan=lifespan)
 
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["http://localhost:3000"],
+    allow_origins=settings.cors_origins,
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],
 )
-
-SUBAGENT_NAMES = {"research_agent", "code_agent", "writing_agent"}
 
 
 # ── Request models ────────────────────────────────────────────
@@ -49,10 +66,11 @@ def _extract_text(content) -> str | None:
     if isinstance(content, str):
         return content or None
     if isinstance(content, list):
-        parts = []
-        for item in content:
-            if isinstance(item, dict) and item.get("type") == "text":
-                parts.append(item["text"])
+        parts = [
+            item["text"]
+            for item in content
+            if isinstance(item, dict) and item.get("type") == "text"
+        ]
         return "".join(parts) or None
     return None
 
@@ -87,6 +105,7 @@ def _safe_json(obj) -> str:
 # ── Core SSE streaming logic ──────────────────────────────────
 
 async def _stream_events(
+    agent,
     input_data,
     config: dict,
     active_subagent_runs: dict[str, str] | None = None,
@@ -232,6 +251,7 @@ async def chat(request: ChatRequest):
                 tool_start, tool_end, interrupt, structured_output,
                 checkpoint, error, done
     """
+    agent = app.state.agent
     thread_id = request.thread_id or str(uuid.uuid4())
     config: dict = {"configurable": {"thread_id": thread_id}}
     if request.checkpoint_id:
@@ -240,6 +260,7 @@ async def chat(request: ChatRequest):
     async def _stream() -> AsyncGenerator[str, None]:
         yield f"data: {json.dumps({'type': 'thread_id', 'thread_id': thread_id})}\n\n"
         async for chunk in _stream_events(
+            agent,
             {"messages": [{"role": "user", "content": request.message}]},
             config,
         ):
@@ -259,12 +280,13 @@ async def resume(request: ResumeRequest):
     except ImportError:
         from langgraph.pregel.types import Command  # type: ignore[no-redef]
 
+    agent = app.state.agent
     config = {"configurable": {"thread_id": request.thread_id}}
     command = Command(resume=request.decision)
 
     async def _stream() -> AsyncGenerator[str, None]:
         yield f"data: {json.dumps({'type': 'thread_id', 'thread_id': request.thread_id})}\n\n"
-        async for chunk in _stream_events(command, config):
+        async for chunk in _stream_events(agent, command, config):
             yield chunk
 
     return _sse_response(_stream())
@@ -276,6 +298,7 @@ async def time_travel(request: TimeTravelRequest):
     Fork execution from a past checkpoint and stream from there.
     Input is None so the graph replays state at that checkpoint.
     """
+    agent = app.state.agent
     config = {
         "configurable": {
             "thread_id": request.thread_id,
@@ -285,7 +308,7 @@ async def time_travel(request: TimeTravelRequest):
 
     async def _stream() -> AsyncGenerator[str, None]:
         yield f"data: {json.dumps({'type': 'thread_id', 'thread_id': request.thread_id})}\n\n"
-        async for chunk in _stream_events(None, config):
+        async for chunk in _stream_events(agent, None, config):
             yield chunk
 
     return _sse_response(_stream())
@@ -297,6 +320,7 @@ async def get_thread_history(thread_id: str):
     Return the checkpoint history for a thread (time travel).
     Each entry has: checkpointId, createdAt, messageCount, next.
     """
+    agent = app.state.agent
     config = {"configurable": {"thread_id": thread_id}}
     history = []
     try:
@@ -319,3 +343,14 @@ async def get_thread_history(thread_id: str):
 @app.get("/health")
 async def health():
     return {"status": "ok"}
+
+
+# ── Entry point ───────────────────────────────────────────────
+
+if __name__ == "__main__":
+    uvicorn.run(
+        "api:app",
+        host=settings.host,
+        port=settings.port,
+        reload=settings.reload,
+    )

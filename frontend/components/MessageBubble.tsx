@@ -15,8 +15,12 @@ export type ToolCall = {
 };
 
 export type Step = {
+  id: string;
   agent: string;
   content: string;
+  status: "running" | "completed" | "error";
+  startedAt: number;
+  completedAt?: number;
 };
 
 export type Interrupt = {
@@ -92,15 +96,16 @@ export default function MessageBubble({
 
         {/* ── Subagent steps ── */}
         {message.steps && message.steps.length > 0 && (
-          <div className="w-full space-y-1">
-            {message.steps.map((step, i) => (
-              <SubagentStep
-                key={i}
-                step={step}
-                isLast={i === message.steps!.length - 1}
-                isStreaming={!!message.isStreaming}
-              />
+          <div className="w-full space-y-1.5">
+            <SubagentProgress steps={message.steps} />
+            {message.steps.map((step) => (
+              <SubagentCard key={step.id} step={step} />
             ))}
+            {message.steps.every((s) => s.status === "completed") &&
+              !!message.isStreaming &&
+              !message.content && (
+                <SynthesisIndicator count={message.steps.length} />
+              )}
           </div>
         )}
 
@@ -263,39 +268,125 @@ function ThinkingPanel({
   );
 }
 
-/* ── Subagent step ───────────────────────────────────────────── */
+/* ── Helpers ────────────────────────────────────────────────── */
 
-function SubagentStep({
-  step,
-  isLast,
-  isStreaming,
-}: {
-  step: Step;
-  isLast: boolean;
-  isStreaming: boolean;
-}) {
+function formatAgentName(name: string): string {
+  return name
+    .split("_")
+    .map((w) => w.charAt(0).toUpperCase() + w.slice(1))
+    .join(" ");
+}
+
+function getElapsed(startedAt: number, completedAt?: number): string {
+  const ms = (completedAt ?? Date.now()) - startedAt;
+  const s = Math.round(ms / 1000);
+  if (s < 60) return `${s}s`;
+  return `${Math.floor(s / 60)}m ${s % 60}s`;
+}
+
+/* ── Subagent progress bar ───────────────────────────────────── */
+
+function SubagentProgress({ steps }: { steps: Step[] }) {
+  const completed = steps.filter((s) => s.status === "completed").length;
+  const total = steps.length;
+  const pct = total > 0 ? Math.round((completed / total) * 100) : 0;
+
   return (
-    <details className="group/step w-full">
-      <summary className="cursor-pointer list-none flex items-center gap-1.5 text-xs text-zinc-400 hover:text-zinc-300">
-        <span className="text-indigo-400 group-open/step:rotate-90 transition-transform inline-block">
+    <div className="space-y-1">
+      <div className="flex items-center justify-between text-[11px] text-zinc-500">
+        <span>Subagents</span>
+        <span>
+          {completed}/{total} complete
+        </span>
+      </div>
+      <div className="h-0.5 rounded-full bg-zinc-700/60 overflow-hidden">
+        <div
+          className="h-full rounded-full bg-indigo-500/60 transition-all duration-500"
+          style={{ width: `${pct}%` }}
+        />
+      </div>
+    </div>
+  );
+}
+
+/* ── Subagent card ───────────────────────────────────────────── */
+
+function SubagentCard({ step }: { step: Step }) {
+  const [expanded, setExpanded] = useState(step.status === "running");
+
+  const statusColors = {
+    running: "text-yellow-400",
+    completed: "text-green-400",
+    error: "text-red-400",
+  };
+  const statusIcons = {
+    running: (
+      <span className="inline-block w-3 h-3 border-2 border-yellow-400/30 border-t-yellow-400 rounded-full animate-spin" />
+    ),
+    completed: <span className="text-green-400">✓</span>,
+    error: <span className="text-red-400">✕</span>,
+  };
+
+  const elapsed =
+    step.status === "completed"
+      ? getElapsed(step.startedAt, step.completedAt)
+      : null;
+
+  return (
+    <div className="w-full bg-zinc-800/40 border border-zinc-700/30 rounded-xl overflow-hidden text-xs">
+      {/* Header */}
+      <button
+        onClick={() => setExpanded((e) => !e)}
+        className="w-full flex items-center gap-2 px-3 py-2 text-left hover:bg-zinc-800/60 transition-colors"
+      >
+        <span className="flex-shrink-0">{statusIcons[step.status]}</span>
+        <span className="font-medium text-zinc-200 flex-1">
+          {formatAgentName(step.agent)}
+        </span>
+        {elapsed && (
+          <span className="text-zinc-500 text-[10px]">{elapsed}</span>
+        )}
+        <span
+          className={`text-[10px] capitalize ${statusColors[step.status]}`}
+        >
+          {step.status}
+        </span>
+        <span
+          className={`text-zinc-600 text-[10px] transition-transform duration-150 ${
+            expanded ? "rotate-90" : ""
+          }`}
+        >
           ▶
         </span>
-        <span className="font-medium">{step.agent}</span>
-        {isStreaming && isLast && (
-          <span className="ml-1 text-zinc-500 animate-pulse text-[11px]">
-            working…
-          </span>
-        )}
-      </summary>
-      {step.content && (
-        <div className="mt-1 ml-4 pl-3 border-l border-zinc-700 text-xs text-zinc-400 whitespace-pre-wrap break-words leading-relaxed">
-          {step.content}
-          {isStreaming && isLast && (
-            <span className="inline-block w-1 h-3 bg-zinc-500 ml-0.5 animate-pulse rounded-sm align-middle" />
+      </button>
+
+      {/* Content */}
+      {expanded && (
+        <div className="border-t border-zinc-700/30 px-3 py-2.5 text-zinc-400 font-mono text-[11px] whitespace-pre-wrap break-words leading-relaxed max-h-40 overflow-y-auto">
+          {step.content ? (
+            <>
+              {step.content}
+              {step.status === "running" && (
+                <span className="inline-block w-1 h-3 bg-zinc-500 ml-0.5 animate-pulse rounded-sm align-middle" />
+              )}
+            </>
+          ) : (
+            <span className="text-zinc-600 animate-pulse">Working…</span>
           )}
         </div>
       )}
-    </details>
+    </div>
+  );
+}
+
+/* ── Synthesis indicator ─────────────────────────────────────── */
+
+function SynthesisIndicator({ count }: { count: number }) {
+  return (
+    <div className="flex items-center gap-2 rounded-lg bg-indigo-950/30 border border-indigo-500/20 px-3 py-2 text-xs text-indigo-300/70">
+      <span className="inline-block w-3 h-3 border-2 border-indigo-400/30 border-t-indigo-400 rounded-full animate-spin flex-shrink-0" />
+      Synthesizing results from {count} subagent{count !== 1 ? "s" : ""}…
+    </div>
   );
 }
 

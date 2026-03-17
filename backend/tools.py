@@ -1,18 +1,15 @@
-import os
 import subprocess
 import sys
 from langchain_core.tools import tool
-from dotenv import load_dotenv
 
-load_dotenv()
-
+from config import get_settings
 
 
 @tool
 def web_search(query: str) -> str:
     """Search the web for current information, facts, or research."""
     from tavily import TavilyClient
-    client = TavilyClient(api_key=os.getenv("TAVILY_API_KEY"))
+    client = TavilyClient(api_key=get_settings().tavily_api_key)
     response = client.search(query, max_results=5)
     results = response.get("results", [])
     if not results:
