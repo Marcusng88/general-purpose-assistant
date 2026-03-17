@@ -31,6 +31,7 @@ def run_code(code: str) -> str:
             capture_output=True,
             text=True,
             timeout=30,
+            cwd=str(ROOT),
         )
         output = result.stdout
         if result.stderr:

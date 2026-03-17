@@ -14,10 +14,12 @@ settings = get_settings()
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
-    from agent import build_agent, DB_PATH
-
+    from agent import build_agent, DB_PATH, backend, USING_SANDBOX, SANDBOX_HOME
     async with AsyncSqliteSaver.from_conn_string(str(DB_PATH)) as checkpointer:
         app.state.agent = build_agent(checkpointer)
+        app.state.backend = backend
+        app.state.using_sandbox = USING_SANDBOX
+        app.state.sandbox_home = SANDBOX_HOME
         yield
 
 

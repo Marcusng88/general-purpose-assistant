@@ -4,7 +4,7 @@ import asyncio
 import json
 import mimetypes
 import uuid
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 from typing import Annotated, Any, AsyncGenerator
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
@@ -22,6 +22,14 @@ from streaming import sse_response, stream_agent_events
 WORKSPACE = Path(__file__).parent / "workspace"
 _EXCLUDED_NAMES = {"AGENTS.md", "SOUL.md", "SKILL.md"}
 _EXCLUDED_DIRS = {"skills"}
+
+
+def _is_excluded(parts: tuple[str, ...]) -> bool:
+    """True if this path should be hidden from the workspace file listing."""
+    return (
+        any(p in _EXCLUDED_DIRS for p in parts[:-1])
+        or parts[-1] in _EXCLUDED_NAMES
+    )
 
 router = APIRouter()
 
@@ -142,8 +150,39 @@ async def get_thread_history(thread_id: str, agent: AgentDep) -> ThreadHistoryRe
 
 
 @router.get("/workspace")
-async def list_workspace_files() -> dict:
-    """List all artifact files in the workspace, excluding skills/, AGENTS.md, and SOUL.md."""
+async def list_workspace_files(request: Request) -> dict:
+    """List all artifact files in the workspace, excluding skills/ and system files.
+
+    Reads from the Daytona sandbox when sandbox mode is active, otherwise local disk.
+    """
+    using_sandbox: bool = getattr(request.app.state, "using_sandbox", False)
+    sandbox_home: str | None = getattr(request.app.state, "sandbox_home", None)
+    backend = getattr(request.app.state, "backend", None)
+
+    if using_sandbox and backend is not None and sandbox_home:
+        # --- Daytona sandbox: list files via backend glob ---
+        try:
+            file_infos = await asyncio.to_thread(
+                backend.glob_info, "**/*", sandbox_home
+            )
+        except Exception:
+            return {"files": []}
+
+        files = []
+        for fi in file_infos:
+            if fi.get("is_dir"):
+                continue
+            full_path: str = fi["path"]
+            rel = full_path.removeprefix(sandbox_home).lstrip("/")
+            if not rel:
+                continue
+            parts = PurePosixPath(rel).parts
+            if not parts or _is_excluded(parts):
+                continue
+            files.append({"path": rel, "name": parts[-1]})
+        return {"files": sorted(files, key=lambda f: f["path"])}
+
+    # --- Local filesystem ---
     files = []
     if WORKSPACE.exists():
         for path in sorted(WORKSPACE.rglob("*")):
@@ -151,28 +190,39 @@ async def list_workspace_files() -> dict:
                 continue
             rel = path.relative_to(WORKSPACE)
             parts = rel.parts
-            # Skip files inside excluded dirs or with excluded names
-            if any(p in _EXCLUDED_DIRS for p in parts[:-1]):
-                continue
-            if parts[-1] in _EXCLUDED_NAMES:
+            if _is_excluded(parts):
                 continue
             files.append({"path": rel.as_posix(), "name": path.name})
     return {"files": files}
 
 
 @router.get("/workspace/content")
-async def get_workspace_file(path: str = Query(...)) -> Response:
-    """Return the content of a workspace file by relative path."""
-    # Sanitize: resolve and ensure it stays inside WORKSPACE
+async def get_workspace_file(request: Request, path: str = Query(...)) -> Response:
+    """Return the raw bytes of a workspace file by relative path."""
+    using_sandbox: bool = getattr(request.app.state, "using_sandbox", False)
+    sandbox_home: str | None = getattr(request.app.state, "sandbox_home", None)
+    backend = getattr(request.app.state, "backend", None)
+
+    if using_sandbox and backend is not None and sandbox_home:
+        full_path = f"{sandbox_home}/{path}"
+        try:
+            results = await asyncio.to_thread(backend.download_files, [full_path])
+        except Exception:
+            raise HTTPException(status_code=500, detail="Sandbox download failed")
+        if not results or results[0].content is None:
+            raise HTTPException(status_code=404, detail="File not found in sandbox")
+        content = results[0].content
+        mime, _ = mimetypes.guess_type(path)
+        return Response(content=content, media_type=mime or "application/octet-stream")
+
+    # --- Local filesystem ---
     try:
         target = (WORKSPACE / path).resolve()
-        target.relative_to(WORKSPACE.resolve())  # raises ValueError if outside
+        target.relative_to(WORKSPACE.resolve())
     except (ValueError, Exception):
         raise HTTPException(status_code=400, detail="Invalid path")
-
     if not target.exists() or not target.is_file():
         raise HTTPException(status_code=404, detail="File not found")
-
     content = target.read_bytes()
     mime, _ = mimetypes.guess_type(str(target))
     return Response(content=content, media_type=mime or "application/octet-stream")
@@ -180,33 +230,63 @@ async def get_workspace_file(path: str = Query(...)) -> Response:
 
 @router.put("/workspace/content")
 async def update_workspace_file(request: Request, path: str = Query(...)) -> dict:
-    """Update (overwrite) the content of a workspace file by relative path."""
+    """Overwrite the content of a workspace file by relative path."""
+    body = await request.body()
+
+    using_sandbox: bool = getattr(request.app.state, "using_sandbox", False)
+    sandbox_home: str | None = getattr(request.app.state, "sandbox_home", None)
+    backend = getattr(request.app.state, "backend", None)
+
+    if using_sandbox and backend is not None and sandbox_home:
+        full_path = f"{sandbox_home}/{path}"
+        try:
+            await asyncio.to_thread(backend.upload_files, [(full_path, body)])
+        except Exception as exc:
+            raise HTTPException(status_code=500, detail=f"Sandbox upload failed: {exc}")
+        return {"saved": path}
+
+    # --- Local filesystem ---
     try:
         target = (WORKSPACE / path).resolve()
         target.relative_to(WORKSPACE.resolve())
     except (ValueError, Exception):
         raise HTTPException(status_code=400, detail="Invalid path")
-
     if not target.exists() or not target.is_file():
         raise HTTPException(status_code=404, detail="File not found")
-
-    body = await request.body()
     target.write_bytes(body)
     return {"saved": path}
 
 
 @router.delete("/workspace/content")
-async def delete_workspace_file(path: str = Query(...)) -> dict:
+async def delete_workspace_file(request: Request, path: str = Query(...)) -> dict:
     """Delete a workspace file by relative path."""
+    using_sandbox: bool = getattr(request.app.state, "using_sandbox", False)
+    sandbox_home: str | None = getattr(request.app.state, "sandbox_home", None)
+    backend = getattr(request.app.state, "backend", None)
+
+    if using_sandbox and backend is not None and sandbox_home:
+        full_path = f"{sandbox_home}/{path}"
+        try:
+            # DaytonaSandbox._sandbox is the raw Daytona Sandbox with fs.delete_file()
+            raw_sandbox = getattr(backend, "_sandbox", None)
+            if raw_sandbox is not None:
+                await asyncio.to_thread(raw_sandbox.fs.delete_file, full_path)
+            else:
+                raise HTTPException(status_code=500, detail="Cannot delete: sandbox not accessible")
+        except HTTPException:
+            raise
+        except Exception as exc:
+            raise HTTPException(status_code=500, detail=f"Sandbox delete failed: {exc}")
+        return {"deleted": path}
+
+    # --- Local filesystem ---
     try:
         target = (WORKSPACE / path).resolve()
         target.relative_to(WORKSPACE.resolve())
     except (ValueError, Exception):
         raise HTTPException(status_code=400, detail="Invalid path")
-
     if not target.exists() or not target.is_file():
         raise HTTPException(status_code=404, detail="File not found")
-
     target.unlink()
     return {"deleted": path}
 

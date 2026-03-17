@@ -100,11 +100,12 @@ if settings.daytona_api_key:
 else:
     from deepagents.backends.filesystem import FilesystemBackend
 
-    backend = FilesystemBackend(root_dir=str(_LOCAL_WORKSPACE), virtual_mode=True)
+    backend = FilesystemBackend(root_dir=str(_LOCAL_WORKSPACE))
     # FilesystemBackend resolves relative paths from its root
     _memory_sources = ["AGENTS.md", "SOUL.md"]
     _skills_dir = "skills/"
     _using_sandbox = False
+    _home = None
 
 # ---------------------------------------------------------------------------
 # Store & middleware
@@ -142,6 +143,10 @@ else:
 # ---------------------------------------------------------------------------
 
 DB_PATH = Path(__file__).parent / "checkpoints.db"
+
+# Exported for the API layer to wire workspace endpoints through the correct backend
+USING_SANDBOX: bool = _using_sandbox
+SANDBOX_HOME: str | None = _home  # Absolute path in sandbox, None when using local FS
 
 _SYSTEM_PROMPT = (
     "You are a general-purpose assistant with a soul. Follow AGENTS.md. "
