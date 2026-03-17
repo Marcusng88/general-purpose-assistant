@@ -3,6 +3,7 @@ from pathlib import Path
 from deepagents import create_deep_agent, MemoryMiddleware
 from deepagents.backends.filesystem import FilesystemBackend
 from langchain_google_genai import ChatGoogleGenerativeAI
+from langgraph.checkpoint.memory import MemorySaver
 from langgraph.store.memory import InMemoryStore
 
 from config import get_settings
@@ -38,4 +39,5 @@ agent = create_deep_agent(
     subagents=[research_agent, code_agent, writing_agent],
     skills=["backend/skills/"],
     store=store,
+    checkpointer=MemorySaver(),
 )

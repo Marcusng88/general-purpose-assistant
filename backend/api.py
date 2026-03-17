@@ -253,7 +253,7 @@ async def chat(request: ChatRequest):
     """
     agent = app.state.agent
     thread_id = request.thread_id or str(uuid.uuid4())
-    config: dict = {"configurable": {"thread_id": thread_id}}
+    config: dict = {"configurable": {"thread_id": thread_id}, "recursion_limit": 10000}
     if request.checkpoint_id:
         config["configurable"]["checkpoint_id"] = request.checkpoint_id
 
@@ -281,7 +281,7 @@ async def resume(request: ResumeRequest):
         from langgraph.pregel.types import Command  # type: ignore[no-redef]
 
     agent = app.state.agent
-    config = {"configurable": {"thread_id": request.thread_id}}
+    config = {"configurable": {"thread_id": request.thread_id}, "recursion_limit": 10000}
     command = Command(resume=request.decision)
 
     async def _stream() -> AsyncGenerator[str, None]:
@@ -303,7 +303,8 @@ async def time_travel(request: TimeTravelRequest):
         "configurable": {
             "thread_id": request.thread_id,
             "checkpoint_id": request.checkpoint_id,
-        }
+        },
+        "recursion_limit": 10000,
     }
 
     async def _stream() -> AsyncGenerator[str, None]:

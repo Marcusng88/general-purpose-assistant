@@ -3,6 +3,7 @@
 @tailwind utilities;
 
 :root {
+  --font-sans: var(--font-inter, ui-sans-serif, system-ui, sans-serif);
   --bg: #0f0f0f;
   --surface: #1a1a1a;
   --border: #2a2a2a;
