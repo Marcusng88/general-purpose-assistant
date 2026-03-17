@@ -100,7 +100,7 @@ if settings.daytona_api_key:
 else:
     from deepagents.backends.filesystem import FilesystemBackend
 
-    backend = FilesystemBackend(root_dir=str(_LOCAL_WORKSPACE))
+    backend = FilesystemBackend(root_dir=str(_LOCAL_WORKSPACE), virtual_mode=False)
     # FilesystemBackend resolves relative paths from its root
     _memory_sources = ["AGENTS.md", "SOUL.md"]
     _skills_dir = "skills/"

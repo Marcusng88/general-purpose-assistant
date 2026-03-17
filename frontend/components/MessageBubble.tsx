@@ -57,11 +57,8 @@ export type Message = {
 
 type Props = {
   message: Message;
-  /** Called when user clicks "Edit" on a human message */
   onEdit?: (content: string) => void;
-  /** Called when user clicks "Regenerate" on an AI message */
   onRegenerate?: () => void;
-  /** Called when user approves / rejects a HITL interrupt */
   onInterruptDecision?: (decision: { type: string; reason?: string }) => void;
 };
 
@@ -77,31 +74,26 @@ export default function MessageBubble({
 
   return (
     <div
-      className={`flex gap-3 px-4 py-3 group ${
-        isUser ? "flex-row-reverse" : "flex-row"
-      }`}
+      className={`flex gap-3 px-4 py-3 group ${isUser ? "flex-row-reverse" : "flex-row"}`}
     >
       {/* Avatar */}
       <div
-        className={`flex-shrink-0 w-7 h-7 rounded-full flex items-center justify-center text-xs font-bold mt-0.5 ${
-          isUser ? "bg-indigo-600 text-white" : "bg-zinc-700 text-zinc-300"
+        className={`flex-shrink-0 w-7 h-7 rounded-full flex items-center justify-center text-[10px] font-bold mt-0.5 tracking-widest ${
+          isUser
+            ? "bg-[var(--accent)] text-[#07080B]"
+            : "border border-[var(--border-bright)] bg-[var(--surface-elevated)] text-[var(--text-secondary)]"
         }`}
+        style={{ fontFamily: "var(--font-display)" }}
       >
-        {isUser ? "U" : "A"}
+        {isUser ? "U" : "N"}
       </div>
 
       {/* Content column */}
-      <div
-        className={`flex flex-col gap-1.5 min-w-0 ${
-          isUser ? "items-end flex-1" : "flex-1"
-        }`}
-      >
+      <div className={`flex flex-col gap-1.5 min-w-0 ${isUser ? "items-end flex-1" : "flex-1"}`}>
+
         {/* ── Reasoning / Thinking panel ── */}
         {(message.reasoning || message.isReasoning) && (
-          <ThinkingPanel
-            content={message.reasoning}
-            isStreaming={!!message.isReasoning}
-          />
+          <ThinkingPanel content={message.reasoning} isStreaming={!!message.isReasoning} />
         )}
 
         {/* ── Subagent steps ── */}
@@ -130,23 +122,31 @@ export default function MessageBubble({
 
         {/* ── HITL Interrupt card ── */}
         {message.interrupt && onInterruptDecision && (
-          <InterruptCard
-            interrupt={message.interrupt}
-            onDecision={onInterruptDecision}
-          />
+          <InterruptCard interrupt={message.interrupt} onDecision={onInterruptDecision} />
         )}
 
         {/* ── Main message bubble ── */}
         {(message.content || (message.isStreaming && !message.interrupt)) && (
           <div
-            className={`rounded-2xl px-4 py-3 text-sm leading-relaxed ${
+            className={`text-sm leading-relaxed ${
               isUser
-                ? "bg-indigo-900/50 text-indigo-100 rounded-tr-sm max-w-[85%]"
-                : "bg-zinc-800 text-zinc-100 rounded-tl-sm w-full"
+                ? "rounded-2xl rounded-tr-sm px-4 py-3 max-w-[88%] text-[var(--text)]"
+                : "w-full rounded-2xl rounded-tl-sm px-4 py-3"
             }`}
+            style={
+              isUser
+                ? {
+                    background: "var(--surface-elevated)",
+                    border: "1px solid var(--border-bright)",
+                  }
+                : {
+                    background: "var(--surface)",
+                    border: "1px solid var(--border)",
+                  }
+            }
           >
             {isUser ? (
-              <span className="whitespace-pre-wrap break-words">
+              <span className="whitespace-pre-wrap break-words" style={{ color: "var(--text)" }}>
                 {message.content}
               </span>
             ) : (
@@ -154,34 +154,20 @@ export default function MessageBubble({
                 <ReactMarkdown
                   remarkPlugins={[remarkGfm]}
                   components={{
-                    // Fenced code blocks with copy button
                     code({ className, children, ...props }) {
                       const isBlock = !!className?.startsWith("language-");
                       if (isBlock) {
                         return (
-                          <CodeBlock
-                            language={
-                              className?.replace("language-", "") ?? ""
-                            }
-                          >
+                          <CodeBlock language={className?.replace("language-", "") ?? ""}>
                             {String(children).replace(/\n$/, "")}
                           </CodeBlock>
                         );
                       }
-                      return (
-                        <code className={className} {...props}>
-                          {children}
-                        </code>
-                      );
+                      return <code className={className} {...props}>{children}</code>;
                     },
-                    // Open links in new tab
                     a({ children, href }) {
                       return (
-                        <a
-                          href={href}
-                          target="_blank"
-                          rel="noopener noreferrer"
-                        >
+                        <a href={href} target="_blank" rel="noopener noreferrer">
                           {children}
                         </a>
                       );
@@ -192,7 +178,10 @@ export default function MessageBubble({
                 </ReactMarkdown>
                 {/* Streaming cursor */}
                 {message.isStreaming && message.content && (
-                  <span className="inline-block w-1.5 h-4 bg-indigo-400 ml-0.5 animate-pulse rounded-sm align-middle" />
+                  <span
+                    className="inline-block w-1.5 h-[1em] ml-0.5 rounded-sm align-middle animate-pulse-amber"
+                    style={{ background: "var(--accent)" }}
+                  />
                 )}
               </div>
             )}
@@ -200,9 +189,18 @@ export default function MessageBubble({
             {/* Empty streaming dots */}
             {message.isStreaming && !message.content && (
               <div className="flex gap-1 items-center py-0.5">
-                <span className="w-1.5 h-1.5 bg-zinc-500 rounded-full animate-bounce [animation-delay:0ms]" />
-                <span className="w-1.5 h-1.5 bg-zinc-500 rounded-full animate-bounce [animation-delay:150ms]" />
-                <span className="w-1.5 h-1.5 bg-zinc-500 rounded-full animate-bounce [animation-delay:300ms]" />
+                <span
+                  className="w-1.5 h-1.5 rounded-full animate-bounce [animation-delay:0ms]"
+                  style={{ background: "var(--accent)" }}
+                />
+                <span
+                  className="w-1.5 h-1.5 rounded-full animate-bounce [animation-delay:150ms]"
+                  style={{ background: "var(--accent)" }}
+                />
+                <span
+                  className="w-1.5 h-1.5 rounded-full animate-bounce [animation-delay:300ms]"
+                  style={{ background: "var(--accent)" }}
+                />
               </div>
             )}
           </div>
@@ -224,11 +222,14 @@ export default function MessageBubble({
 
         {/* ── Branch controls (edit / regenerate) ── */}
         {!message.isStreaming && (onEdit || onRegenerate) && (
-          <div className="flex items-center gap-3 opacity-0 group-hover:opacity-100 transition-opacity duration-150">
+          <div className="flex items-center gap-3 opacity-0 group-hover:opacity-100 transition-opacity duration-200">
             {isUser && onEdit && (
               <button
                 onClick={() => onEdit(message.content)}
-                className="text-[11px] text-zinc-600 hover:text-zinc-400 flex items-center gap-1 transition-colors"
+                className="text-[11px] flex items-center gap-1 transition-colors"
+                style={{ color: "var(--text-muted)", fontFamily: "var(--font-display)" }}
+                onMouseEnter={e => (e.currentTarget.style.color = "var(--text-secondary)")}
+                onMouseLeave={e => (e.currentTarget.style.color = "var(--text-muted)")}
               >
                 ✎ Edit
               </button>
@@ -236,7 +237,10 @@ export default function MessageBubble({
             {!isUser && onRegenerate && (
               <button
                 onClick={onRegenerate}
-                className="text-[11px] text-zinc-600 hover:text-zinc-400 flex items-center gap-1 transition-colors"
+                className="text-[11px] flex items-center gap-1 transition-colors"
+                style={{ color: "var(--text-muted)", fontFamily: "var(--font-display)" }}
+                onMouseEnter={e => (e.currentTarget.style.color = "var(--text-secondary)")}
+                onMouseLeave={e => (e.currentTarget.style.color = "var(--text-muted)")}
               >
                 ↺ Regenerate
               </button>
@@ -250,36 +254,43 @@ export default function MessageBubble({
 
 /* ── Reasoning / Thinking panel ─────────────────────────────── */
 
-function ThinkingPanel({
-  content,
-  isStreaming,
-}: {
-  content?: string;
-  isStreaming: boolean;
-}) {
+function ThinkingPanel({ content, isStreaming }: { content?: string; isStreaming: boolean }) {
   const [open, setOpen] = useState(isStreaming);
 
   return (
     <div className="w-full">
       <button
         onClick={() => setOpen((o) => !o)}
-        className="flex items-center gap-1.5 text-xs text-amber-400/70 hover:text-amber-300 mb-1 transition-colors"
+        className="flex items-center gap-1.5 text-xs mb-1 transition-colors"
+        style={{ color: "var(--yellow)", fontFamily: "var(--font-display)" }}
+        onMouseEnter={e => (e.currentTarget.style.opacity = "1")}
+        onMouseLeave={e => (e.currentTarget.style.opacity = "0.8")}
       >
-        <span
-          className={`transition-transform duration-150 ${open ? "rotate-90" : ""}`}
-        >
-          ▶
-        </span>
-        <span className="font-medium">Thinking</span>
+        <span className={`transition-transform duration-150 text-[8px] ${open ? "rotate-90" : ""}`}>▶</span>
+        <span className="font-semibold tracking-wide">Thinking</span>
         {isStreaming && (
-          <span className="w-1.5 h-1.5 rounded-full bg-amber-400 animate-pulse ml-0.5" />
+          <span
+            className="w-1.5 h-1.5 rounded-full ml-0.5 animate-pulse-amber"
+            style={{ background: "var(--yellow)" }}
+          />
         )}
       </button>
       {open && (
-        <div className="ml-3 pl-3 border-l border-amber-500/20 bg-amber-950/10 rounded-r-lg p-2.5 text-xs text-amber-100/60 font-mono leading-relaxed whitespace-pre-wrap break-words">
+        <div
+          className="ml-3 pl-3 rounded-r-lg p-2.5 text-xs leading-relaxed whitespace-pre-wrap break-words"
+          style={{
+            borderLeft: "2px solid rgba(200, 152, 48, 0.3)",
+            background: "var(--yellow-dim)",
+            color: "rgba(220, 226, 240, 0.55)",
+            fontFamily: "var(--font-mono)",
+          }}
+        >
           {content}
           {isStreaming && (
-            <span className="inline-block w-1 h-3 bg-amber-400 ml-0.5 animate-pulse rounded-sm align-middle" />
+            <span
+              className="inline-block w-1 h-3 ml-0.5 rounded-sm align-middle animate-pulse-amber"
+              style={{ background: "var(--yellow)" }}
+            />
           )}
         </div>
       )}
@@ -290,10 +301,7 @@ function ThinkingPanel({
 /* ── Helpers ────────────────────────────────────────────────── */
 
 function formatAgentName(name: string): string {
-  return name
-    .split("_")
-    .map((w) => w.charAt(0).toUpperCase() + w.slice(1))
-    .join(" ");
+  return name.split("_").map((w) => w.charAt(0).toUpperCase() + w.slice(1)).join(" ");
 }
 
 function getElapsed(startedAt: number, completedAt?: number): string {
@@ -312,16 +320,16 @@ function SubagentProgress({ steps }: { steps: Step[] }) {
 
   return (
     <div className="space-y-1">
-      <div className="flex items-center justify-between text-[11px] text-zinc-500">
-        <span>Subagents</span>
-        <span>
-          {completed}/{total} complete
+      <div className="flex items-center justify-between text-[11px]" style={{ color: "var(--text-muted)" }}>
+        <span style={{ fontFamily: "var(--font-display)", letterSpacing: "0.06em", fontSize: "10px", textTransform: "uppercase" }}>
+          Subagents
         </span>
+        <span>{completed}/{total} complete</span>
       </div>
-      <div className="h-0.5 rounded-full bg-zinc-700/60 overflow-hidden">
+      <div className="h-0.5 rounded-full overflow-hidden" style={{ background: "var(--border-bright)" }}>
         <div
-          className="h-full rounded-full bg-indigo-500/60 transition-all duration-500"
-          style={{ width: `${pct}%` }}
+          className="h-full rounded-full transition-all duration-500"
+          style={{ width: `${pct}%`, background: "var(--accent)" }}
         />
       </div>
     </div>
@@ -333,64 +341,78 @@ function SubagentProgress({ steps }: { steps: Step[] }) {
 function SubagentCard({ step }: { step: Step }) {
   const [expanded, setExpanded] = useState(step.status === "running");
 
-  const statusColors = {
-    running: "text-yellow-400",
-    completed: "text-green-400",
-    error: "text-red-400",
+  const statusStyle = {
+    running: { color: "var(--yellow)" },
+    completed: { color: "var(--green)" },
+    error: { color: "var(--red)" },
   };
+
   const statusIcons = {
     running: (
-      <span className="inline-block w-3 h-3 border-2 border-yellow-400/30 border-t-yellow-400 rounded-full animate-spin" />
+      <span
+        className="inline-block w-3 h-3 rounded-full border-2"
+        style={{
+          borderColor: "rgba(200,152,48,0.3)",
+          borderTopColor: "var(--yellow)",
+          animation: "spinSlow 0.8s linear infinite",
+        }}
+      />
     ),
-    completed: <span className="text-green-400">✓</span>,
-    error: <span className="text-red-400">✕</span>,
+    completed: <span style={{ color: "var(--green)" }}>✓</span>,
+    error: <span style={{ color: "var(--red)" }}>✕</span>,
   };
 
-  const elapsed =
-    step.status === "completed"
-      ? getElapsed(step.startedAt, step.completedAt)
-      : null;
+  const elapsed = step.status === "completed" ? getElapsed(step.startedAt, step.completedAt) : null;
 
   return (
-    <div className="w-full bg-zinc-800/40 border border-zinc-700/30 rounded-xl overflow-hidden text-xs">
-      {/* Header */}
+    <div
+      className="w-full rounded-xl overflow-hidden text-xs"
+      style={{ background: "var(--surface)", border: "1px solid var(--border)" }}
+    >
       <button
         onClick={() => setExpanded((e) => !e)}
-        className="w-full flex items-center gap-2 px-3 py-2 text-left hover:bg-zinc-800/60 transition-colors"
+        className="w-full flex items-center gap-2 px-3 py-2 text-left transition-colors"
+        style={{ fontFamily: "var(--font-body)" }}
+        onMouseEnter={e => (e.currentTarget.style.background = "var(--surface-hover)")}
+        onMouseLeave={e => (e.currentTarget.style.background = "transparent")}
       >
         <span className="flex-shrink-0">{statusIcons[step.status]}</span>
-        <span className="font-medium text-zinc-200 flex-1">
+        <span className="font-medium flex-1" style={{ color: "var(--text)" }}>
           {formatAgentName(step.agent)}
         </span>
         {elapsed && (
-          <span className="text-zinc-500 text-[10px]">{elapsed}</span>
+          <span style={{ color: "var(--text-muted)", fontSize: "10px" }}>{elapsed}</span>
         )}
+        <span className="text-[10px] capitalize" style={statusStyle[step.status]}>{step.status}</span>
         <span
-          className={`text-[10px] capitalize ${statusColors[step.status]}`}
-        >
-          {step.status}
-        </span>
-        <span
-          className={`text-zinc-600 text-[10px] transition-transform duration-150 ${
-            expanded ? "rotate-90" : ""
-          }`}
+          className={`text-[10px] transition-transform duration-150 ${expanded ? "rotate-90" : ""}`}
+          style={{ color: "var(--text-muted)" }}
         >
           ▶
         </span>
       </button>
 
-      {/* Content */}
       {expanded && (
-        <div className="border-t border-zinc-700/30 px-3 py-2.5 text-zinc-400 font-mono text-[11px] whitespace-pre-wrap break-words leading-relaxed max-h-40 overflow-y-auto">
+        <div
+          className="px-3 py-2.5 text-[11px] whitespace-pre-wrap break-words leading-relaxed max-h-40 overflow-y-auto"
+          style={{
+            borderTop: "1px solid var(--border)",
+            color: "var(--text-secondary)",
+            fontFamily: "var(--font-mono)",
+          }}
+        >
           {step.content ? (
             <>
               {step.content}
               {step.status === "running" && (
-                <span className="inline-block w-1 h-3 bg-zinc-500 ml-0.5 animate-pulse rounded-sm align-middle" />
+                <span
+                  className="inline-block w-1 h-3 ml-0.5 rounded-sm align-middle animate-pulse-amber"
+                  style={{ background: "var(--text-muted)" }}
+                />
               )}
             </>
           ) : (
-            <span className="text-zinc-600 animate-pulse">Working…</span>
+            <span style={{ color: "var(--text-muted)" }} className="animate-pulse">Working…</span>
           )}
         </div>
       )}
@@ -402,8 +424,23 @@ function SubagentCard({ step }: { step: Step }) {
 
 function SynthesisIndicator({ count }: { count: number }) {
   return (
-    <div className="flex items-center gap-2 rounded-lg bg-indigo-950/30 border border-indigo-500/20 px-3 py-2 text-xs text-indigo-300/70">
-      <span className="inline-block w-3 h-3 border-2 border-indigo-400/30 border-t-indigo-400 rounded-full animate-spin flex-shrink-0" />
+    <div
+      className="flex items-center gap-2 rounded-lg px-3 py-2 text-xs"
+      style={{
+        background: "var(--accent-glow)",
+        border: "1px solid rgba(232, 151, 58, 0.2)",
+        color: "rgba(232, 151, 58, 0.7)",
+        fontFamily: "var(--font-body)",
+      }}
+    >
+      <span
+        className="inline-block w-3 h-3 rounded-full border-2 flex-shrink-0"
+        style={{
+          borderColor: "rgba(232,151,58,0.25)",
+          borderTopColor: "var(--accent)",
+          animation: "spinSlow 0.8s linear infinite",
+        }}
+      />
       Synthesizing results from {count} subagent{count !== 1 ? "s" : ""}…
     </div>
   );
@@ -412,64 +449,66 @@ function SynthesisIndicator({ count }: { count: number }) {
 /* ── Tool call item ──────────────────────────────────────────── */
 
 function ToolCallItem({ toolCall }: { toolCall: ToolCall }) {
-  const colors = {
-    pending: "text-zinc-500",
-    running: "text-yellow-400",
-    completed: "text-green-400",
-    error: "text-red-400",
+  const statusStyles = {
+    pending: { color: "var(--text-muted)" },
+    running: { color: "var(--yellow)" },
+    completed: { color: "var(--green)" },
+    error: { color: "var(--red)" },
   };
-  const icons = {
-    pending: "○",
-    running: "⟳",
-    completed: "✓",
-    error: "✕",
-  };
+  const icons = { pending: "○", running: "⟳", completed: "✓", error: "✕" };
 
   return (
-    <div className="w-full bg-zinc-800/40 border border-zinc-700/40 rounded-xl overflow-hidden text-xs">
-      {/* Header */}
+    <div
+      className="w-full rounded-xl overflow-hidden text-xs"
+      style={{ background: "var(--surface)", border: "1px solid var(--border)" }}
+    >
       <div className="flex items-center gap-2 px-3 py-2">
         <span
-          className={`${colors[toolCall.state]} ${
-            toolCall.state === "running" ? "animate-spin" : ""
-          }`}
+          className={toolCall.state === "running" ? "animate-spin" : ""}
+          style={statusStyles[toolCall.state]}
         >
           {icons[toolCall.state]}
         </span>
-        <span className="font-mono text-zinc-200 font-medium">
+        <span className="font-medium" style={{ color: "var(--text)", fontFamily: "var(--font-mono)" }}>
           {toolCall.name}
         </span>
-        <span
-          className={`ml-auto text-[10px] capitalize ${colors[toolCall.state]}`}
-        >
+        <span className="ml-auto text-[10px] capitalize" style={statusStyles[toolCall.state]}>
           {toolCall.state}
         </span>
       </div>
 
-      {/* Args */}
       {toolCall.args && Object.keys(toolCall.args).length > 0 && (
-        <details className="group/args border-t border-zinc-700/40">
-          <summary className="cursor-pointer list-none px-3 py-1.5 text-zinc-500 hover:text-zinc-400 flex items-center gap-1.5 transition-colors">
-            <span className="group-open/args:rotate-90 transition-transform inline-block text-[10px]">
-              ▶
-            </span>
+        <details className="group/args" style={{ borderTop: "1px solid var(--border)" }}>
+          <summary
+            className="cursor-pointer list-none px-3 py-1.5 flex items-center gap-1.5 transition-colors"
+            style={{ color: "var(--text-muted)", fontFamily: "var(--font-body)" }}
+          >
+            <span className="group-open/args:rotate-90 transition-transform inline-block text-[9px]">▶</span>
             <span>Input</span>
           </summary>
           <div className="px-3 pb-2.5">
-            <pre className="text-zinc-400 text-[11px] overflow-x-auto leading-relaxed">
+            <pre
+              className="text-[11px] overflow-x-auto leading-relaxed"
+              style={{ color: "var(--text-secondary)", fontFamily: "var(--font-mono)" }}
+            >
               {JSON.stringify(toolCall.args, null, 2)}
             </pre>
           </div>
         </details>
       )}
 
-      {/* Result */}
       {toolCall.result && (
-        <div className="border-t border-zinc-700/40 px-3 py-2">
-          <div className="text-[10px] text-zinc-500 uppercase tracking-wider mb-1">
+        <div style={{ borderTop: "1px solid var(--border)" }} className="px-3 py-2">
+          <div
+            className="text-[10px] uppercase tracking-wider mb-1"
+            style={{ color: "var(--text-muted)", fontFamily: "var(--font-display)" }}
+          >
             Output
           </div>
-          <div className="text-zinc-300 text-[11px] font-mono whitespace-pre-wrap max-h-28 overflow-y-auto leading-relaxed">
+          <div
+            className="text-[11px] whitespace-pre-wrap max-h-28 overflow-y-auto leading-relaxed"
+            style={{ color: "var(--text-secondary)", fontFamily: "var(--font-mono)" }}
+          >
             {toolCall.result}
           </div>
         </div>
@@ -488,30 +527,45 @@ function InterruptCard({
   onDecision: (d: { type: string; reason?: string }) => void;
 }) {
   return (
-    <div className="w-full border border-yellow-500/30 bg-yellow-950/20 rounded-xl p-3.5">
+    <div
+      className="w-full rounded-xl p-3.5"
+      style={{
+        border: "1px solid rgba(200, 152, 48, 0.35)",
+        background: "var(--yellow-dim)",
+      }}
+    >
       <div className="flex items-center gap-2 mb-2.5">
-        <span className="text-yellow-400 text-base">⚠</span>
-        <span className="text-yellow-200 font-semibold text-xs">
-          Human Approval Required
+        <span style={{ color: "var(--yellow)", fontSize: "15px" }}>◈</span>
+        <span
+          className="font-semibold text-xs tracking-wide"
+          style={{ color: "rgba(220,226,240,0.9)", fontFamily: "var(--font-display)" }}
+        >
+          Approval Required
         </span>
       </div>
 
       {interrupt.tool && (
-        <div className="text-xs text-zinc-400 mb-1">
+        <div className="text-xs mb-1" style={{ color: "var(--text-secondary)" }}>
           Tool:{" "}
-          <span className="text-zinc-200 font-mono">{interrupt.tool}</span>
+          <span style={{ color: "var(--text)", fontFamily: "var(--font-mono)" }}>{interrupt.tool}</span>
         </div>
       )}
 
       {interrupt.description && (
-        <p className="text-xs text-zinc-300 mb-3 leading-relaxed">
+        <p className="text-xs mb-3 leading-relaxed" style={{ color: "var(--text-secondary)" }}>
           {interrupt.description}
         </p>
       )}
 
       {interrupt.args && Object.keys(interrupt.args).length > 0 && (
-        <div className="mb-3 p-2.5 bg-zinc-800/60 rounded-lg border border-zinc-700/40">
-          <pre className="text-[11px] text-zinc-400 overflow-x-auto leading-relaxed">
+        <div
+          className="mb-3 p-2.5 rounded-lg"
+          style={{ background: "var(--surface)", border: "1px solid var(--border)" }}
+        >
+          <pre
+            className="text-[11px] overflow-x-auto leading-relaxed"
+            style={{ color: "var(--text-secondary)", fontFamily: "var(--font-mono)" }}
+          >
             {JSON.stringify(interrupt.args, null, 2)}
           </pre>
         </div>
@@ -520,13 +574,29 @@ function InterruptCard({
       <div className="flex gap-2">
         <button
           onClick={() => onDecision({ type: "approve" })}
-          className="flex-1 text-xs py-1.5 px-3 rounded-lg bg-green-700/30 hover:bg-green-600/40 text-green-200 border border-green-600/30 transition-colors"
+          className="flex-1 text-xs py-1.5 px-3 rounded-lg transition-colors"
+          style={{
+            background: "var(--green-dim)",
+            border: "1px solid rgba(64, 168, 112, 0.3)",
+            color: "rgba(64, 200, 130, 0.9)",
+            fontFamily: "var(--font-display)",
+          }}
+          onMouseEnter={e => (e.currentTarget.style.background = "rgba(64,168,112,0.2)")}
+          onMouseLeave={e => (e.currentTarget.style.background = "var(--green-dim)")}
         >
           ✓ Approve
         </button>
         <button
           onClick={() => onDecision({ type: "reject", reason: "User rejected" })}
-          className="flex-1 text-xs py-1.5 px-3 rounded-lg bg-red-900/30 hover:bg-red-800/40 text-red-200 border border-red-700/30 transition-colors"
+          className="flex-1 text-xs py-1.5 px-3 rounded-lg transition-colors"
+          style={{
+            background: "var(--red-dim)",
+            border: "1px solid rgba(192, 90, 72, 0.3)",
+            color: "rgba(220, 120, 100, 0.9)",
+            fontFamily: "var(--font-display)",
+          }}
+          onMouseEnter={e => (e.currentTarget.style.background = "rgba(192,90,72,0.2)")}
+          onMouseLeave={e => (e.currentTarget.style.background = "var(--red-dim)")}
         >
           ✕ Reject
         </button>
@@ -541,20 +611,34 @@ function StructuredOutputCard({ data }: { data: unknown }) {
   const [expanded, setExpanded] = useState(true);
 
   return (
-    <div className="w-full border border-indigo-500/30 bg-indigo-950/20 rounded-xl overflow-hidden text-xs">
+    <div
+      className="w-full rounded-xl overflow-hidden text-xs"
+      style={{ border: "1px solid rgba(59,157,173,0.3)", background: "var(--teal-dim)" }}
+    >
       <button
         onClick={() => setExpanded((e) => !e)}
-        className="w-full flex items-center gap-2 px-3 py-2 border-b border-indigo-500/20 text-left hover:bg-indigo-950/10 transition-colors"
+        className="w-full flex items-center gap-2 px-3 py-2 text-left transition-colors"
+        style={{ borderBottom: expanded ? "1px solid rgba(59,157,173,0.2)" : "none" }}
+        onMouseEnter={e => (e.currentTarget.style.background = "rgba(59,157,173,0.05)")}
+        onMouseLeave={e => (e.currentTarget.style.background = "transparent")}
       >
-        <span className="text-indigo-400">◈</span>
-        <span className="text-indigo-200 font-medium">Structured Output</span>
-        <span className={`ml-auto text-indigo-500 transition-transform ${expanded ? "rotate-90" : ""}`}>
+        <span style={{ color: "var(--teal)" }}>◈</span>
+        <span
+          className="font-semibold"
+          style={{ color: "rgba(220,226,240,0.85)", fontFamily: "var(--font-display)", letterSpacing: "0.04em" }}
+        >
+          Structured Output
+        </span>
+        <span className={`ml-auto transition-transform ${expanded ? "rotate-90" : ""}`} style={{ color: "var(--teal)" }}>
           ▶
         </span>
       </button>
       {expanded && (
         <div className="p-3">
-          <pre className="text-indigo-100/70 overflow-x-auto text-[11px] leading-relaxed">
+          <pre
+            className="overflow-x-auto text-[11px] leading-relaxed"
+            style={{ color: "rgba(220,226,240,0.65)", fontFamily: "var(--font-mono)" }}
+          >
             {JSON.stringify(data, null, 2)}
           </pre>
         </div>
@@ -572,7 +656,6 @@ function ArtifactCard({ artifact }: { artifact: Artifact }) {
   const isStreaming = !!artifact.isStreaming;
   const isSvg = artifact.artifact_type === "svg";
 
-  // Auto-scroll source preview to bottom while streaming
   useEffect(() => {
     if (isStreaming && sourceRef.current) {
       sourceRef.current.scrollTop = sourceRef.current.scrollHeight;
@@ -587,33 +670,59 @@ function ArtifactCard({ artifact }: { artifact: Artifact }) {
   };
 
   return (
-    <div className="w-full border border-zinc-700/50 rounded-xl overflow-hidden">
+    <div
+      className="w-full rounded-xl overflow-hidden"
+      style={{ border: "1px solid var(--border-bright)" }}
+    >
       {/* Header */}
-      <div className="flex items-center gap-2 px-3 py-2 bg-zinc-800/70 border-b border-zinc-700/40">
-        <span className="text-[10px] font-mono px-1.5 py-0.5 rounded bg-indigo-500/20 text-indigo-300 uppercase tracking-wider shrink-0">
+      <div
+        className="flex items-center gap-2 px-3 py-2"
+        style={{ background: "var(--surface-elevated)", borderBottom: "1px solid var(--border)" }}
+      >
+        <span
+          className="text-[9px] font-bold px-2 py-0.5 rounded uppercase tracking-widest shrink-0"
+          style={{
+            background: "var(--accent-dim)",
+            color: "var(--accent)",
+            border: "1px solid rgba(232,151,58,0.2)",
+            fontFamily: "var(--font-display)",
+          }}
+        >
           {artifact.artifact_type}
         </span>
-        <span className="text-xs text-zinc-300 font-medium flex-1 truncate">
+        <span
+          className="text-xs flex-1 truncate font-medium"
+          style={{ color: "var(--text)", fontFamily: "var(--font-body)" }}
+        >
           {artifact.title || "Artifact"}
         </span>
         {isStreaming ? (
-          <span className="flex items-center gap-1.5 text-[10px] text-indigo-300/70 shrink-0">
-            <span className="w-1.5 h-1.5 rounded-full bg-indigo-400 animate-pulse" />
+          <span
+            className="flex items-center gap-1.5 text-[10px] shrink-0"
+            style={{ color: "rgba(232,151,58,0.6)" }}
+          >
+            <span
+              className="w-1.5 h-1.5 rounded-full animate-pulse-amber"
+              style={{ background: "var(--accent)" }}
+            />
             Generating…
           </span>
         ) : (
           <>
             <button
               onClick={handleCopy}
-              className="text-[10px] text-zinc-500 hover:text-zinc-300 transition-colors shrink-0"
+              className="text-[10px] transition-colors shrink-0"
+              style={{ color: copied ? "var(--green)" : "var(--text-muted)", fontFamily: "var(--font-display)" }}
             >
               {copied ? "✓ Copied" : "Copy"}
             </button>
             <button
               onClick={() => setViewSource((v) => !v)}
-              className={`text-[10px] transition-colors shrink-0 ${
-                viewSource ? "text-indigo-400" : "text-zinc-500 hover:text-zinc-300"
-              }`}
+              className="text-[10px] transition-colors shrink-0"
+              style={{
+                color: viewSource ? "var(--accent)" : "var(--text-muted)",
+                fontFamily: "var(--font-display)",
+              }}
             >
               {viewSource ? "Preview" : "Source"}
             </button>
@@ -623,27 +732,36 @@ function ArtifactCard({ artifact }: { artifact: Artifact }) {
 
       {/* Content */}
       {isStreaming ? (
-        // Streaming: show scrolling source code with cursor
-        <div className="relative bg-zinc-950/60">
+        <div className="relative" style={{ background: "var(--bg)" }}>
           <pre
             ref={sourceRef}
-            className="p-3 text-[11px] text-zinc-500 font-mono whitespace-pre-wrap break-words leading-relaxed max-h-52 overflow-y-auto"
+            className="p-3 text-[11px] whitespace-pre-wrap break-words leading-relaxed max-h-52 overflow-y-auto"
+            style={{ color: "var(--text-muted)", fontFamily: "var(--font-mono)" }}
           >
             {artifact.content}
-            <span className="inline-block w-1 h-3 bg-indigo-400 ml-0.5 animate-pulse rounded-sm align-middle" />
+            <span
+              className="inline-block w-1 h-3 ml-0.5 rounded-sm align-middle animate-pulse-amber"
+              style={{ background: "var(--accent)" }}
+            />
           </pre>
-          {/* Fade at bottom */}
-          <div className="absolute bottom-0 left-0 right-0 h-6 bg-gradient-to-t from-zinc-950/80 to-transparent pointer-events-none" />
+          <div
+            className="absolute bottom-0 left-0 right-0 h-6 pointer-events-none"
+            style={{ background: "linear-gradient(to top, var(--bg), transparent)" }}
+          />
         </div>
       ) : viewSource ? (
-        <div className="bg-zinc-900/60 max-h-80 overflow-y-auto">
-          <pre className="p-3 text-[11px] text-zinc-400 font-mono whitespace-pre-wrap break-words leading-relaxed">
+        <div className="max-h-80 overflow-y-auto" style={{ background: "var(--bg)" }}>
+          <pre
+            className="p-3 text-[11px] whitespace-pre-wrap break-words leading-relaxed"
+            style={{ color: "var(--text-secondary)", fontFamily: "var(--font-mono)" }}
+          >
             {artifact.content}
           </pre>
         </div>
       ) : isSvg ? (
         <div
-          className="p-4 bg-zinc-900/40 flex items-center justify-center min-h-[180px] overflow-auto"
+          className="p-4 flex items-center justify-center min-h-[180px] overflow-auto"
+          style={{ background: "var(--surface)" }}
           dangerouslySetInnerHTML={{ __html: artifact.content }}
         />
       ) : (
@@ -661,13 +779,7 @@ function ArtifactCard({ artifact }: { artifact: Artifact }) {
 
 /* ── Code block with copy button ────────────────────────────── */
 
-function CodeBlock({
-  language,
-  children,
-}: {
-  language: string;
-  children: string;
-}) {
+function CodeBlock({ language, children }: { language: string; children: string }) {
   const [copied, setCopied] = useState(false);
 
   const handleCopy = () => {
@@ -678,15 +790,28 @@ function CodeBlock({
   };
 
   return (
-    <div className="my-2 rounded-lg overflow-hidden border border-zinc-700/60">
+    <div
+      className="my-2 rounded-lg overflow-hidden"
+      style={{ border: "1px solid var(--border-bright)" }}
+    >
       {/* Language bar */}
-      <div className="flex items-center justify-between px-3 py-1.5 bg-zinc-800/80 border-b border-zinc-700/60">
-        <span className="text-[10px] text-zinc-500 font-mono">
+      <div
+        className="flex items-center justify-between px-3 py-1.5"
+        style={{
+          background: "var(--surface-elevated)",
+          borderBottom: "1px solid var(--border)",
+        }}
+      >
+        <span
+          className="text-[10px] uppercase tracking-widest"
+          style={{ color: "var(--text-muted)", fontFamily: "var(--font-display)" }}
+        >
           {language || "code"}
         </span>
         <button
           onClick={handleCopy}
-          className="text-[10px] text-zinc-500 hover:text-zinc-300 transition-colors"
+          className="text-[10px] transition-colors"
+          style={{ color: copied ? "var(--green)" : "var(--text-muted)", fontFamily: "var(--font-display)" }}
         >
           {copied ? "✓ Copied" : "Copy"}
         </button>

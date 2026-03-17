@@ -875,35 +875,45 @@ export default function ChatInterface() {
   const chatArtifacts = messages.flatMap((m) => m.artifacts ?? []).filter((a) => !a.isStreaming && !!a.content);
 
   return (
-    <><div className="flex flex-col h-screen bg-[#0f0f0f]">
+    <><div className="flex flex-col h-screen" style={{ background: "var(--bg)" }}>
       {/* ── Header ── */}
-      <header className="flex items-center justify-between px-5 py-3 border-b border-zinc-800 shrink-0">
-        <div className="flex items-center gap-2">
-          <span className="text-indigo-400 text-lg">✦</span>
-          <span className="font-semibold text-zinc-100 text-base">
+      <header
+        className="header-accent relative flex items-center justify-between px-5 py-3 shrink-0"
+        style={{ borderBottom: "1px solid var(--border)", background: "var(--surface)" }}
+      >
+        <div className="flex items-center gap-2.5">
+          <div
+            className="w-6 h-6 rounded-md flex items-center justify-center text-xs font-bold shrink-0"
+            style={{ background: "var(--accent)", color: "#07080B", fontFamily: "var(--font-display)" }}
+          >
+            N
+          </div>
+          <span
+            className="font-bold text-sm tracking-wide hidden sm:block"
+            style={{ color: "var(--text)", fontFamily: "var(--font-display)", letterSpacing: "0.1em" }}
+          >
+            NEXUS
+          </span>
+          <span
+            className="text-[10px] tracking-widest uppercase hidden md:block"
+            style={{ color: "var(--text-muted)", fontFamily: "var(--font-display)" }}
+          >
             General Purpose Assistant
           </span>
         </div>
-        <div className="flex items-center gap-2">
+        <div className="flex items-center gap-1.5">
           <button
             onClick={loadArtifacts}
             title="View workspace artifacts"
-            className={`text-xs border px-3 py-1.5 rounded-lg transition-colors ${
-              showArtifacts
-                ? "text-indigo-400 border-indigo-600 hover:border-indigo-400"
-                : "text-zinc-500 hover:text-zinc-300 border-zinc-700 hover:border-zinc-500"
-            }`}
+            className={`btn-ghost ${showArtifacts ? "active" : ""}`}
           >
             Artifacts
           </button>
           <button
             onClick={loadSandbox}
             title="Sandbox — workspace files and chat artifacts"
-            className={`text-xs border px-3 py-1.5 rounded-lg transition-colors ${
-              showSandbox
-                ? "text-emerald-400 border-emerald-600 hover:border-emerald-400"
-                : "text-zinc-500 hover:text-zinc-300 border-zinc-700 hover:border-zinc-500"
-            }`}
+            className="btn-ghost"
+            style={showSandbox ? { color: "var(--teal)", borderColor: "rgba(59,157,173,0.4)", background: "var(--teal-dim)" } : {}}
           >
             Sandbox
           </button>
@@ -911,14 +921,14 @@ export default function ChatInterface() {
             <button
               onClick={loadHistory}
               title="Time travel — view checkpoint history"
-              className="text-xs text-zinc-500 hover:text-zinc-300 border border-zinc-700 hover:border-zinc-500 px-3 py-1.5 rounded-lg transition-colors"
+              className="btn-ghost"
             >
               History
             </button>
           )}
           <button
             onClick={handleNewChat}
-            className="text-xs text-zinc-500 hover:text-zinc-300 border border-zinc-700 hover:border-zinc-500 px-3 py-1.5 rounded-lg transition-colors"
+            className="btn-ghost"
           >
             New chat
           </button>
@@ -929,19 +939,33 @@ export default function ChatInterface() {
       <div className="flex flex-1 overflow-hidden">
         {/* ── Artifacts panel ── */}
         {showArtifacts && (
-          <aside className="w-64 shrink-0 border-r border-zinc-800 flex flex-col bg-[#0d0d0d]">
-            <div className="flex items-center justify-between px-4 py-3 border-b border-zinc-800">
-              <span className="text-xs font-medium text-zinc-400">Workspace Artifacts</span>
+          <aside
+            className="w-60 shrink-0 flex flex-col animate-fade-in"
+            style={{ borderRight: "1px solid var(--border)", background: "var(--surface)" }}
+          >
+            <div
+              className="flex items-center justify-between px-4 py-3"
+              style={{ borderBottom: "1px solid var(--border)" }}
+            >
+              <span
+                className="text-[10px] font-bold uppercase tracking-widest"
+                style={{ color: "var(--text-muted)", fontFamily: "var(--font-display)" }}
+              >
+                Artifacts
+              </span>
               <button
                 onClick={() => setShowArtifacts(false)}
-                className="text-zinc-600 hover:text-zinc-400 text-sm leading-none transition-colors"
+                className="text-sm leading-none transition-colors w-5 h-5 flex items-center justify-center rounded"
+                style={{ color: "var(--text-muted)" }}
+                onMouseEnter={e => (e.currentTarget.style.color = "var(--text)")}
+                onMouseLeave={e => (e.currentTarget.style.color = "var(--text-muted)")}
               >
                 ✕
               </button>
             </div>
             <div className="flex-1 overflow-y-auto py-1">
               {artifactFiles.length === 0 ? (
-                <p className="text-xs text-zinc-600 px-4 py-3">No artifacts found.</p>
+                <p className="text-xs px-4 py-3" style={{ color: "var(--text-muted)" }}>No artifacts found.</p>
               ) : (
                 artifactFiles.map((file) => {
                   const ext = file.name.split(".").pop()?.toLowerCase() ?? "";
@@ -957,24 +981,38 @@ export default function ChatInterface() {
                   return (
                     <div
                       key={file.path}
-                      className="flex items-center px-4 py-2.5 hover:bg-zinc-800/60 transition-colors border-b border-zinc-800/50 last:border-0 group cursor-pointer"
+                      className="flex items-center px-4 py-2.5 transition-colors cursor-pointer group"
+                      style={{ borderBottom: "1px solid var(--border)" }}
                       onClick={() => openArtifactModal(file)}
+                      onMouseEnter={e => (e.currentTarget.style.background = "var(--surface-hover)")}
+                      onMouseLeave={e => (e.currentTarget.style.background = "transparent")}
                     >
                       <span className="text-sm shrink-0 mr-2">{icon}</span>
                       <div className="min-w-0 flex-1">
-                        <div className="text-xs font-medium text-zinc-300 truncate group-hover:text-zinc-100 transition-colors">
+                        <div
+                          className="text-xs font-medium truncate transition-colors"
+                          style={{ color: "var(--text-secondary)", fontFamily: "var(--font-body)" }}
+                        >
                           {file.name}
                         </div>
-                        <div className="text-[10px] text-zinc-600 mt-0.5 uppercase tracking-wide">{ext || "file"}</div>
+                        <div
+                          className="text-[9px] mt-0.5 uppercase tracking-widest"
+                          style={{ color: "var(--text-muted)", fontFamily: "var(--font-display)" }}
+                        >
+                          {ext || "file"}
+                        </div>
                       </div>
                       <div className="flex items-center gap-1.5 ml-2 shrink-0">
-                        <span className="text-zinc-700 group-hover:text-zinc-500 text-xs">↗</span>
+                        <span className="text-xs" style={{ color: "var(--text-muted)" }}>↗</span>
                         <button
                           onClick={(e) => deleteArtifact(e, file)}
                           title="Delete artifact"
-                          className="opacity-0 group-hover:opacity-100 text-zinc-600 hover:text-red-400 transition-all text-xs w-5 h-5 flex items-center justify-center rounded hover:bg-red-400/10"
+                          className="opacity-0 group-hover:opacity-100 transition-all text-xs w-5 h-5 flex items-center justify-center rounded"
+                          style={{ color: "var(--text-muted)" }}
+                          onMouseEnter={e => (e.currentTarget.style.color = "var(--red)")}
+                          onMouseLeave={e => (e.currentTarget.style.color = "var(--text-muted)")}
                         >
-                          🗑
+                          ✕
                         </button>
                       </div>
                     </div>
@@ -987,9 +1025,20 @@ export default function ChatInterface() {
 
         {/* ── Sandbox panel ── */}
         {showSandbox && (
-          <aside className="w-72 shrink-0 border-r border-zinc-800 flex flex-col bg-[#0d0d0d]">
-            <div className="flex items-center justify-between px-4 py-3 border-b border-zinc-800">
-              <span className="text-xs font-medium text-zinc-400">Sandbox</span>
+          <aside
+            className="w-64 shrink-0 flex flex-col animate-fade-in"
+            style={{ borderRight: "1px solid var(--border)", background: "var(--surface)" }}
+          >
+            <div
+              className="flex items-center justify-between px-4 py-3"
+              style={{ borderBottom: "1px solid var(--border)" }}
+            >
+              <span
+                className="text-[10px] font-bold uppercase tracking-widest"
+                style={{ color: "var(--text-muted)", fontFamily: "var(--font-display)" }}
+              >
+                Sandbox
+              </span>
               <div className="flex items-center gap-2">
                 <button
                   onClick={async () => {
@@ -1000,51 +1049,77 @@ export default function ChatInterface() {
                     } catch { /* ignore */ }
                   }}
                   title="Refresh workspace files"
-                  className="text-zinc-600 hover:text-zinc-300 text-sm leading-none transition-colors"
+                  className="text-sm leading-none transition-colors"
+                  style={{ color: "var(--text-muted)" }}
+                  onMouseEnter={e => (e.currentTarget.style.color = "var(--text)")}
+                  onMouseLeave={e => (e.currentTarget.style.color = "var(--text-muted)")}
                 >
                   ↻
                 </button>
                 <button
                   onClick={() => setShowSandbox(false)}
-                  className="text-zinc-600 hover:text-zinc-400 text-sm leading-none transition-colors"
+                  className="text-sm leading-none transition-colors"
+                  style={{ color: "var(--text-muted)" }}
+                  onMouseEnter={e => (e.currentTarget.style.color = "var(--text)")}
+                  onMouseLeave={e => (e.currentTarget.style.color = "var(--text-muted)")}
                 >
                   ✕
                 </button>
               </div>
             </div>
             <div className="flex-1 overflow-y-auto">
-              {/* Chat Artifacts section */}
               {chatArtifacts.length > 0 && (
                 <>
-                  <div className="px-4 py-2 text-[10px] uppercase tracking-widest text-zinc-600 border-b border-zinc-800/50 bg-zinc-900/30">
+                  <div
+                    className="px-4 py-2 text-[9px] uppercase tracking-widest"
+                    style={{
+                      color: "var(--text-muted)",
+                      borderBottom: "1px solid var(--border)",
+                      background: "var(--surface-elevated)",
+                      fontFamily: "var(--font-display)",
+                    }}
+                  >
                     Chat Artifacts
                   </div>
                   {chatArtifacts.map((artifact) => (
                     <div
                       key={artifact.id}
-                      className="flex items-center px-4 py-2.5 hover:bg-zinc-800/60 transition-colors border-b border-zinc-800/30 last:border-0 group cursor-pointer"
+                      className="flex items-center px-4 py-2.5 transition-colors cursor-pointer"
+                      style={{ borderBottom: "1px solid var(--border)" }}
                       onClick={() => openSandboxArtifact(artifact)}
+                      onMouseEnter={e => (e.currentTarget.style.background = "var(--surface-hover)")}
+                      onMouseLeave={e => (e.currentTarget.style.background = "transparent")}
                     >
                       <span className="text-sm shrink-0 mr-2">
                         {artifact.artifact_type === "html" ? "🌐" : "🖼"}
                       </span>
                       <div className="min-w-0 flex-1">
-                        <div className="text-xs font-medium text-zinc-300 truncate group-hover:text-zinc-100 transition-colors">
+                        <div className="text-xs font-medium truncate" style={{ color: "var(--text-secondary)" }}>
                           {artifact.title ?? `${artifact.artifact_type.toUpperCase()} Artifact`}
                         </div>
-                        <div className="text-[10px] text-zinc-600 mt-0.5 uppercase tracking-wide">
+                        <div
+                          className="text-[9px] mt-0.5 uppercase tracking-widest"
+                          style={{ color: "var(--text-muted)", fontFamily: "var(--font-display)" }}
+                        >
                           {artifact.artifact_type}
                         </div>
                       </div>
-                      <span className="text-zinc-700 group-hover:text-zinc-500 text-xs shrink-0 ml-2">↗</span>
+                      <span className="text-xs shrink-0 ml-2" style={{ color: "var(--text-muted)" }}>↗</span>
                     </div>
                   ))}
                 </>
               )}
-              {/* Workspace Files section */}
               {sandboxFiles.length > 0 && (
                 <>
-                  <div className="px-4 py-2 text-[10px] uppercase tracking-widest text-zinc-600 border-b border-zinc-800/50 bg-zinc-900/30">
+                  <div
+                    className="px-4 py-2 text-[9px] uppercase tracking-widest"
+                    style={{
+                      color: "var(--text-muted)",
+                      borderBottom: "1px solid var(--border)",
+                      background: "var(--surface-elevated)",
+                      fontFamily: "var(--font-display)",
+                    }}
+                  >
                     Workspace Files
                   </div>
                   {sandboxFiles.map((file) => {
@@ -1061,24 +1136,35 @@ export default function ChatInterface() {
                     return (
                       <div
                         key={file.path}
-                        className="flex items-center px-4 py-2.5 hover:bg-zinc-800/60 transition-colors border-b border-zinc-800/30 last:border-0 group cursor-pointer"
+                        className="flex items-center px-4 py-2.5 transition-colors cursor-pointer group"
+                        style={{ borderBottom: "1px solid var(--border)" }}
                         onClick={() => openSandboxFile(file)}
+                        onMouseEnter={e => (e.currentTarget.style.background = "var(--surface-hover)")}
+                        onMouseLeave={e => (e.currentTarget.style.background = "transparent")}
                       >
                         <span className="text-sm shrink-0 mr-2">{icon}</span>
                         <div className="min-w-0 flex-1">
-                          <div className="text-xs font-medium text-zinc-300 truncate group-hover:text-zinc-100 transition-colors">
+                          <div className="text-xs font-medium truncate" style={{ color: "var(--text-secondary)" }}>
                             {file.name}
                           </div>
-                          <div className="text-[10px] text-zinc-600 mt-0.5 uppercase tracking-wide">{ext || "file"}</div>
+                          <div
+                            className="text-[9px] mt-0.5 uppercase tracking-widest"
+                            style={{ color: "var(--text-muted)", fontFamily: "var(--font-display)" }}
+                          >
+                            {ext || "file"}
+                          </div>
                         </div>
                         <div className="flex items-center gap-1.5 ml-2 shrink-0">
-                          <span className="text-zinc-700 group-hover:text-zinc-500 text-xs">↗</span>
+                          <span className="text-xs" style={{ color: "var(--text-muted)" }}>↗</span>
                           <button
                             onClick={(e) => deleteSandboxFile(e, file)}
                             title="Delete file"
-                            className="opacity-0 group-hover:opacity-100 text-zinc-600 hover:text-red-400 transition-all text-xs w-5 h-5 flex items-center justify-center rounded hover:bg-red-400/10"
+                            className="opacity-0 group-hover:opacity-100 transition-all text-xs w-5 h-5 flex items-center justify-center rounded"
+                            style={{ color: "var(--text-muted)" }}
+                            onMouseEnter={e => (e.currentTarget.style.color = "var(--red)")}
+                            onMouseLeave={e => (e.currentTarget.style.color = "var(--text-muted)")}
                           >
-                            🗑
+                            ✕
                           </button>
                         </div>
                       </div>
@@ -1087,7 +1173,7 @@ export default function ChatInterface() {
                 </>
               )}
               {chatArtifacts.length === 0 && sandboxFiles.length === 0 && (
-                <p className="text-xs text-zinc-600 px-4 py-3">Sandbox is empty.</p>
+                <p className="text-xs px-4 py-3" style={{ color: "var(--text-muted)" }}>Sandbox is empty.</p>
               )}
             </div>
           </aside>
@@ -1095,21 +1181,33 @@ export default function ChatInterface() {
 
         {/* ── Time travel history sidebar ── */}
         {showHistory && (
-          <aside className="w-60 shrink-0 border-r border-zinc-800 flex flex-col bg-[#0d0d0d]">
-            <div className="flex items-center justify-between px-4 py-3 border-b border-zinc-800">
-              <span className="text-xs font-medium text-zinc-400">
+          <aside
+            className="w-56 shrink-0 flex flex-col animate-fade-in"
+            style={{ borderRight: "1px solid var(--border)", background: "var(--surface)" }}
+          >
+            <div
+              className="flex items-center justify-between px-4 py-3"
+              style={{ borderBottom: "1px solid var(--border)" }}
+            >
+              <span
+                className="text-[10px] font-bold uppercase tracking-widest"
+                style={{ color: "var(--text-muted)", fontFamily: "var(--font-display)" }}
+              >
                 Checkpoints
               </span>
               <button
                 onClick={() => setShowHistory(false)}
-                className="text-zinc-600 hover:text-zinc-400 text-sm leading-none transition-colors"
+                className="text-sm leading-none transition-colors"
+                style={{ color: "var(--text-muted)" }}
+                onMouseEnter={e => (e.currentTarget.style.color = "var(--text)")}
+                onMouseLeave={e => (e.currentTarget.style.color = "var(--text-muted)")}
               >
                 ✕
               </button>
             </div>
             <div className="flex-1 overflow-y-auto py-1">
               {threadHistory.length === 0 ? (
-                <p className="text-xs text-zinc-600 px-4 py-3">
+                <p className="text-xs px-4 py-3" style={{ color: "var(--text-muted)" }}>
                   No checkpoints found.
                 </p>
               ) : (
@@ -1117,17 +1215,25 @@ export default function ChatInterface() {
                   <button
                     key={entry.checkpointId}
                     onClick={() => handleTimeTravel(entry.checkpointId)}
-                    className="w-full text-left px-4 py-2.5 hover:bg-zinc-800/60 transition-colors border-b border-zinc-800/50 last:border-0"
+                    className="w-full text-left px-4 py-2.5 transition-colors"
+                    style={{ borderBottom: "1px solid var(--border)" }}
+                    onMouseEnter={e => (e.currentTarget.style.background = "var(--surface-hover)")}
+                    onMouseLeave={e => (e.currentTarget.style.background = "transparent")}
                   >
-                    <div className="text-xs text-zinc-300 font-medium">
+                    <div
+                      className="text-xs font-semibold"
+                      style={{ color: "var(--text-secondary)", fontFamily: "var(--font-display)" }}
+                    >
                       Step {threadHistory.length - i}
                     </div>
-                    <div className="text-[11px] text-zinc-600 mt-0.5">
-                      {entry.messageCount} msg
-                      {entry.messageCount !== 1 ? "s" : ""}
+                    <div className="text-[11px] mt-0.5" style={{ color: "var(--text-muted)" }}>
+                      {entry.messageCount} msg{entry.messageCount !== 1 ? "s" : ""}
                     </div>
                     {entry.next.length > 0 && (
-                      <div className="text-[10px] text-indigo-500 mt-0.5">
+                      <div
+                        className="text-[10px] mt-0.5"
+                        style={{ color: "var(--accent)" }}
+                      >
                         → {entry.next.join(", ")}
                       </div>
                     )}
@@ -1139,42 +1245,80 @@ export default function ChatInterface() {
         )}
 
         {/* ── Main chat column ── */}
-        <div className="flex flex-col flex-1 overflow-hidden">
+        <div className="flex flex-col flex-1 overflow-hidden" style={{ background: "var(--bg)" }}>
           {/* Messages */}
           <div className="flex-1 overflow-y-auto py-4">
             {showOverview ? (
               /* ── Overview / empty state ── */
-              <div className="flex flex-col items-center justify-center h-full gap-4 px-6">
-                <div className="text-indigo-500/30 text-6xl select-none">
-                  ✦
+              <div className="flex flex-col items-center justify-center h-full gap-5 px-6">
+                {/* Logo mark */}
+                <div className="animate-fade-up" style={{ animationDelay: "0s" }}>
+                  <div
+                    className="w-14 h-14 rounded-2xl flex items-center justify-center text-2xl font-bold"
+                    style={{
+                      background: "var(--accent-dim)",
+                      border: "1px solid rgba(232,151,58,0.2)",
+                      color: "var(--accent)",
+                      fontFamily: "var(--font-display)",
+                    }}
+                  >
+                    N
+                  </div>
                 </div>
-                <h1 className="text-zinc-400 font-semibold text-lg">
-                  General Purpose Assistant
-                </h1>
-                <p className="text-sm text-zinc-600 text-center max-w-sm">
-                  Multi-agent AI with web search, code execution, research &
-                  writing capabilities.
+
+                {/* Title */}
+                <div
+                  className="text-center animate-fade-up"
+                  style={{ animationDelay: "0.06s" }}
+                >
+                  <h1
+                    className="text-2xl font-bold tracking-wider mb-1"
+                    style={{ color: "var(--text)", fontFamily: "var(--font-display)" }}
+                  >
+                    NEXUS
+                  </h1>
+                  <p
+                    className="text-xs tracking-widest uppercase"
+                    style={{ color: "var(--text-muted)", fontFamily: "var(--font-display)" }}
+                  >
+                    General Purpose Assistant
+                  </p>
+                </div>
+
+                {/* Tagline */}
+                <p
+                  className="text-sm text-center max-w-xs leading-relaxed animate-fade-up"
+                  style={{ color: "var(--text-secondary)", animationDelay: "0.1s" }}
+                >
+                  Multi-agent AI with web search, code execution,
+                  deep research &amp; writing capabilities.
                 </p>
-                <div className="grid grid-cols-2 gap-2 w-full max-w-sm mt-2">
+
+                {/* Capability cards */}
+                <div className="grid grid-cols-2 gap-2 w-full max-w-xs mt-1">
                   {[
                     {
                       label: "Web Search",
                       hint: "Search for current info",
+                      icon: "⊕",
                       prompt: "Search the web for the latest AI news",
                     },
                     {
                       label: "Run Code",
                       hint: "Write & execute Python",
+                      icon: "◧",
                       prompt: "Write and run a Python script that prints a Fibonacci sequence",
                     },
                     {
                       label: "Research",
                       hint: "Deep research with citations",
+                      icon: "◈",
                       prompt: "Research the history of large language models",
                     },
                     {
                       label: "Writing",
                       hint: "Drafts, emails, reports",
+                      icon: "✦",
                       prompt: "Write a professional email introducing our product",
                     },
                   ].map((cap) => (
@@ -1184,12 +1328,33 @@ export default function ChatInterface() {
                         setInput(cap.prompt);
                         textareaRef.current?.focus();
                       }}
-                      className="text-left p-3 rounded-xl border border-zinc-800 hover:border-zinc-700 bg-zinc-900/40 hover:bg-zinc-800/40 transition-colors"
+                      className="cap-card text-left p-3 rounded-xl transition-all animate-fade-up"
+                      style={{
+                        border: "1px solid var(--border)",
+                        background: "var(--surface)",
+                      }}
+                      onMouseEnter={e => {
+                        (e.currentTarget as HTMLElement).style.borderColor = "rgba(232,151,58,0.3)";
+                        (e.currentTarget as HTMLElement).style.background = "var(--surface-elevated)";
+                      }}
+                      onMouseLeave={e => {
+                        (e.currentTarget as HTMLElement).style.borderColor = "var(--border)";
+                        (e.currentTarget as HTMLElement).style.background = "var(--surface)";
+                      }}
                     >
-                      <div className="text-xs font-medium text-zinc-300">
-                        {cap.label}
+                      <div className="flex items-center gap-1.5 mb-1">
+                        <span style={{ color: "var(--accent)", fontSize: "12px" }}>{cap.icon}</span>
+                        <div
+                          className="text-xs font-semibold"
+                          style={{ color: "var(--text)", fontFamily: "var(--font-display)" }}
+                        >
+                          {cap.label}
+                        </div>
                       </div>
-                      <div className="text-[11px] text-zinc-600 mt-0.5">
+                      <div
+                        className="text-[11px]"
+                        style={{ color: "var(--text-muted)" }}
+                      >
                         {cap.hint}
                       </div>
                     </button>
@@ -1223,21 +1388,32 @@ export default function ChatInterface() {
           </div>
 
           {/* ── Input bar ── */}
-          <div className="border-t border-zinc-800 px-4 py-3 shrink-0">
+          <div
+            className="px-4 py-4 shrink-0"
+            style={{ borderTop: "1px solid var(--border)", background: "var(--surface)" }}
+          >
             <div className="max-w-3xl mx-auto">
               {/* Queue indicator */}
               {queuedCount > 0 && (
-                <div className="text-[11px] text-zinc-600 mb-1.5 ml-1">
+                <div
+                  className="text-[11px] mb-2 ml-1"
+                  style={{ color: "var(--text-muted)", fontFamily: "var(--font-display)" }}
+                >
                   {queuedCount} message{queuedCount > 1 ? "s" : ""} queued
                 </div>
               )}
 
               <div
-                className={`flex items-end gap-2 bg-zinc-900 border rounded-2xl px-4 py-2 transition-colors ${
-                  hasInterrupt
-                    ? "border-yellow-600/50 opacity-60"
-                    : "border-zinc-700 focus-within:border-indigo-500"
-                }`}
+                className="flex items-end gap-2 rounded-2xl px-4 py-2.5 transition-all"
+                style={{
+                  background: "var(--surface-elevated)",
+                  border: hasInterrupt
+                    ? "1px solid rgba(200,152,48,0.4)"
+                    : "1px solid var(--border-bright)",
+                  boxShadow: "0 0 0 0 transparent",
+                  opacity: hasInterrupt ? 0.65 : 1,
+                }}
+                onFocus={() => {}}
               >
                 <textarea
                   ref={textareaRef}
@@ -1247,41 +1423,81 @@ export default function ChatInterface() {
                   placeholder={
                     hasInterrupt
                       ? "Waiting for approval…"
-                      : "Message the assistant… (Enter to send, Shift+Enter for newline)"
+                      : "Message Nexus… (Enter to send, Shift+Enter for newline)"
                   }
                   rows={1}
                   disabled={hasInterrupt}
-                  className="flex-1 bg-transparent text-zinc-100 placeholder:text-zinc-600 text-sm resize-none outline-none py-1 min-h-[28px] max-h-[160px] disabled:cursor-not-allowed"
+                  className="flex-1 bg-transparent text-sm resize-none outline-none py-1 min-h-[28px] max-h-[160px] disabled:cursor-not-allowed"
+                  style={{
+                    color: "var(--text)",
+                    fontFamily: "var(--font-body)",
+                    caretColor: "var(--accent)",
+                  }}
+                  onFocus={e => {
+                    const parent = e.currentTarget.parentElement;
+                    if (parent) {
+                      parent.style.borderColor = "rgba(232,151,58,0.5)";
+                      parent.style.boxShadow = "0 0 0 3px rgba(232,151,58,0.06)";
+                    }
+                  }}
+                  onBlur={e => {
+                    const parent = e.currentTarget.parentElement;
+                    if (parent) {
+                      parent.style.borderColor = "var(--border-bright)";
+                      parent.style.boxShadow = "0 0 0 0 transparent";
+                    }
+                  }}
                 />
                 <button
                   onClick={handleSend}
                   disabled={!input.trim() || hasInterrupt}
-                  className="flex-shrink-0 w-8 h-8 rounded-xl bg-indigo-600 hover:bg-indigo-500 disabled:bg-zinc-700 disabled:cursor-not-allowed flex items-center justify-center transition-colors mb-0.5"
+                  className="flex-shrink-0 w-8 h-8 rounded-xl flex items-center justify-center transition-all mb-0.5"
+                  style={{
+                    background: !input.trim() || hasInterrupt ? "var(--border-bright)" : "var(--accent)",
+                    cursor: !input.trim() || hasInterrupt ? "not-allowed" : "pointer",
+                  }}
                   aria-label="Send"
+                  onMouseEnter={e => {
+                    if (input.trim() && !hasInterrupt) {
+                      (e.currentTarget as HTMLElement).style.background = "var(--accent-bright)";
+                    }
+                  }}
+                  onMouseLeave={e => {
+                    if (input.trim() && !hasInterrupt) {
+                      (e.currentTarget as HTMLElement).style.background = "var(--accent)";
+                    }
+                  }}
                 >
                   {isStreaming && !hasInterrupt ? (
-                    <span className="w-3 h-3 border-2 border-white/30 border-t-white rounded-full animate-spin" />
+                    <span
+                      className="w-3 h-3 rounded-full border-2"
+                      style={{
+                        borderColor: "rgba(7,8,11,0.3)",
+                        borderTopColor: "#07080B",
+                        animation: "spinSlow 0.7s linear infinite",
+                      }}
+                    />
                   ) : (
                     <svg
-                      className="w-4 h-4 text-white"
+                      className="w-4 h-4"
+                      style={{ color: !input.trim() || hasInterrupt ? "var(--text-muted)" : "#07080B" }}
                       fill="none"
                       viewBox="0 0 24 24"
                       stroke="currentColor"
-                      strokeWidth={2}
+                      strokeWidth={2.5}
                     >
-                      <path
-                        strokeLinecap="round"
-                        strokeLinejoin="round"
-                        d="M5 12h14M12 5l7 7-7 7"
-                      />
+                      <path strokeLinecap="round" strokeLinejoin="round" d="M5 12h14M12 5l7 7-7 7" />
                     </svg>
                   )}
                 </button>
               </div>
 
               {threadId && (
-                <p className="text-[11px] text-zinc-700 mt-1.5 ml-1">
-                  Thread: {threadId}
+                <p
+                  className="text-[10px] mt-1.5 ml-1 truncate"
+                  style={{ color: "var(--text-muted)", fontFamily: "var(--font-mono)" }}
+                >
+                  {threadId}
                 </p>
               )}
             </div>
@@ -1307,15 +1523,33 @@ export default function ChatInterface() {
 
       return (
         <div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 backdrop-blur-sm"
+          className="fixed inset-0 z-50 flex items-center justify-center backdrop-blur-sm"
+          style={{ background: "rgba(7,8,11,0.88)" }}
           onClick={(e) => { if (e.target === e.currentTarget) setArtifactModal(null); }}
         >
-          <div className="relative flex flex-col bg-[#111] border border-zinc-700 rounded-2xl shadow-2xl w-[90vw] h-[88vh] max-w-6xl overflow-hidden">
-            {/* Modal header */}
-            <div className="flex items-center justify-between px-5 py-3 border-b border-zinc-800 shrink-0">
+          <div
+            className="relative flex flex-col rounded-2xl shadow-2xl w-[92vw] h-[88vh] max-w-6xl overflow-hidden animate-fade-up"
+            style={{ background: "var(--surface)", border: "1px solid var(--border-bright)" }}
+          >
+            <div
+              className="flex items-center justify-between px-5 py-3 shrink-0"
+              style={{ borderBottom: "1px solid var(--border)" }}
+            >
               <div className="flex items-center gap-3 min-w-0">
-                <span className="text-zinc-100 text-sm font-medium truncate">{artifactModal.name}</span>
-                <span className="text-[10px] uppercase tracking-widest text-zinc-600 border border-zinc-700 px-2 py-0.5 rounded-full shrink-0">
+                <span
+                  className="text-sm font-semibold truncate"
+                  style={{ color: "var(--text)", fontFamily: "var(--font-display)" }}
+                >
+                  {artifactModal.name}
+                </span>
+                <span
+                  className="text-[9px] uppercase tracking-widest px-2 py-0.5 rounded-full shrink-0"
+                  style={{
+                    color: "var(--text-muted)",
+                    border: "1px solid var(--border-bright)",
+                    fontFamily: "var(--font-display)",
+                  }}
+                >
                   {ext || "file"}
                 </span>
               </div>
@@ -1323,47 +1557,58 @@ export default function ChatInterface() {
                 <a
                   href={fileUrl}
                   download={artifactModal.name}
-                  className="text-xs text-zinc-500 hover:text-zinc-300 border border-zinc-700 hover:border-zinc-500 px-3 py-1.5 rounded-lg transition-colors"
+                  className="btn-ghost"
                 >
                   Download
                 </a>
                 <button
-                  onClick={(e) => {
-                    deleteArtifact(e, { path: artifactModal.path, name: artifactModal.name });
+                  onClick={(e) => deleteArtifact(e, { path: artifactModal.path, name: artifactModal.name })}
+                  className="btn-ghost"
+                  style={{ color: "var(--text-muted)" }}
+                  onMouseEnter={e => {
+                    (e.currentTarget as HTMLElement).style.color = "var(--red)";
+                    (e.currentTarget as HTMLElement).style.borderColor = "rgba(192,90,72,0.4)";
                   }}
-                  className="text-xs text-zinc-500 hover:text-red-400 border border-zinc-700 hover:border-red-500/50 px-3 py-1.5 rounded-lg transition-colors"
+                  onMouseLeave={e => {
+                    (e.currentTarget as HTMLElement).style.color = "var(--text-muted)";
+                    (e.currentTarget as HTMLElement).style.borderColor = "var(--border)";
+                  }}
                 >
                   Delete
                 </button>
                 <button
                   onClick={() => setArtifactModal(null)}
-                  className="text-zinc-500 hover:text-zinc-200 text-lg leading-none transition-colors w-8 h-8 flex items-center justify-center rounded-lg hover:bg-zinc-800"
+                  className="text-lg leading-none transition-colors w-8 h-8 flex items-center justify-center rounded-lg"
+                  style={{ color: "var(--text-muted)" }}
+                  onMouseEnter={e => {
+                    (e.currentTarget as HTMLElement).style.color = "var(--text)";
+                    (e.currentTarget as HTMLElement).style.background = "var(--surface-hover)";
+                  }}
+                  onMouseLeave={e => {
+                    (e.currentTarget as HTMLElement).style.color = "var(--text-muted)";
+                    (e.currentTarget as HTMLElement).style.background = "transparent";
+                  }}
                 >
                   ✕
                 </button>
               </div>
             </div>
 
-            {/* Modal body */}
             <div className="flex-1 overflow-hidden">
               {isImage ? (
-                <div className="w-full h-full flex items-center justify-center p-8 bg-zinc-950/50">
+                <div
+                  className="w-full h-full flex items-center justify-center p-8 overflow-auto"
+                  style={{ background: "var(--bg)" }}
+                >
                   {/* eslint-disable-next-line @next/next/no-img-element */}
-                  <img
-                    src={fileUrl}
-                    alt={artifactModal.name}
-                    className="max-w-full max-h-full object-contain rounded-lg"
-                  />
+                  <img src={fileUrl} alt={artifactModal.name} className="max-w-full max-h-full object-contain rounded-lg" />
                 </div>
               ) : isPdf ? (
-                <iframe
-                  src={fileUrl}
-                  className="w-full h-full border-0"
-                  title={artifactModal.name}
-                />
+                <iframe src={fileUrl} className="w-full h-full border-0" title={artifactModal.name} />
               ) : isSvg ? (
                 <div
-                  className="w-full h-full flex items-center justify-center p-8 bg-zinc-950/50 overflow-auto"
+                  className="w-full h-full flex items-center justify-center p-8 overflow-auto"
+                  style={{ background: "var(--bg)" }}
                   dangerouslySetInnerHTML={{ __html: artifactModal.content }}
                 />
               ) : isHtml ? (
@@ -1374,7 +1619,14 @@ export default function ChatInterface() {
                   title={artifactModal.name}
                 />
               ) : (
-                <pre className="w-full h-full overflow-auto text-sm text-zinc-300 px-6 py-5 leading-relaxed whitespace-pre-wrap break-words font-mono bg-transparent">
+                <pre
+                  className="w-full h-full overflow-auto text-sm px-6 py-5 leading-relaxed whitespace-pre-wrap break-words"
+                  style={{
+                    color: "var(--text-secondary)",
+                    fontFamily: "var(--font-mono)",
+                    background: "var(--bg)",
+                  }}
+                >
                   {formattedContent}
                 </pre>
               )}
@@ -1413,35 +1665,64 @@ export default function ChatInterface() {
 
       return (
         <div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 backdrop-blur-sm"
+          className="fixed inset-0 z-50 flex items-center justify-center backdrop-blur-sm"
+          style={{ background: "rgba(7,8,11,0.88)" }}
           onClick={(e) => { if (e.target === e.currentTarget) setSandboxModal(null); }}
         >
-          <div className="relative flex flex-col bg-[#111] border border-zinc-700 rounded-2xl shadow-2xl w-[90vw] h-[88vh] max-w-6xl overflow-hidden">
-            {/* Modal header */}
-            <div className="flex items-center justify-between px-5 py-3 border-b border-zinc-800 shrink-0">
+          <div
+            className="relative flex flex-col rounded-2xl shadow-2xl w-[92vw] h-[88vh] max-w-6xl overflow-hidden animate-fade-up"
+            style={{ background: "var(--surface)", border: "1px solid var(--border-bright)" }}
+          >
+            <div
+              className="flex items-center justify-between px-5 py-3 shrink-0"
+              style={{ borderBottom: "1px solid var(--border)" }}
+            >
               <div className="flex items-center gap-3 min-w-0">
-                <span className="text-zinc-100 text-sm font-medium truncate">{name}</span>
-                <span className="text-[10px] uppercase tracking-widest text-zinc-600 border border-zinc-700 px-2 py-0.5 rounded-full shrink-0">
+                <span
+                  className="text-sm font-semibold truncate"
+                  style={{ color: "var(--text)", fontFamily: "var(--font-display)" }}
+                >
+                  {name}
+                </span>
+                <span
+                  className="text-[9px] uppercase tracking-widest px-2 py-0.5 rounded-full shrink-0"
+                  style={{
+                    color: "var(--text-muted)",
+                    border: "1px solid var(--border-bright)",
+                    fontFamily: "var(--font-display)",
+                  }}
+                >
                   {isArtifact ? sandboxModal.artifact_type : (ext || "file")}
                 </span>
                 {isEditing && (
-                  <span className="text-[10px] text-yellow-500 border border-yellow-600/40 px-2 py-0.5 rounded-full shrink-0">editing</span>
+                  <span
+                    className="text-[9px] px-2 py-0.5 rounded-full shrink-0"
+                    style={{
+                      color: "var(--yellow)",
+                      border: "1px solid rgba(200,152,48,0.3)",
+                      fontFamily: "var(--font-display)",
+                    }}
+                  >
+                    editing
+                  </span>
                 )}
               </div>
               <div className="flex items-center gap-2 shrink-0 ml-4">
                 {isFile && !isImage && !isPdf && (
-                  <a
-                    href={fileUrl}
-                    download={fileModal!.name}
-                    className="text-xs text-zinc-500 hover:text-zinc-300 border border-zinc-700 hover:border-zinc-500 px-3 py-1.5 rounded-lg transition-colors"
-                  >
-                    Download
-                  </a>
+                  <a href={fileUrl} download={fileModal!.name} className="btn-ghost">Download</a>
                 )}
                 {canEdit && !isEditing && (
                   <button
                     onClick={() => setSandboxModal((prev) => prev?.kind === "file" ? { ...prev, isEditing: true, editContent: prev.content } : prev)}
-                    className="text-xs text-zinc-500 hover:text-indigo-400 border border-zinc-700 hover:border-indigo-500/50 px-3 py-1.5 rounded-lg transition-colors"
+                    className="btn-ghost"
+                    onMouseEnter={e => {
+                      (e.currentTarget as HTMLElement).style.color = "var(--accent)";
+                      (e.currentTarget as HTMLElement).style.borderColor = "rgba(232,151,58,0.35)";
+                    }}
+                    onMouseLeave={e => {
+                      (e.currentTarget as HTMLElement).style.color = "var(--text-muted)";
+                      (e.currentTarget as HTMLElement).style.borderColor = "var(--border)";
+                    }}
                   >
                     Edit
                   </button>
@@ -1450,13 +1731,14 @@ export default function ChatInterface() {
                   <>
                     <button
                       onClick={saveEditedFile}
-                      className="text-xs text-emerald-400 hover:text-emerald-300 border border-emerald-700/50 hover:border-emerald-500 px-3 py-1.5 rounded-lg transition-colors"
+                      className="btn-ghost"
+                      style={{ color: "var(--green)", borderColor: "rgba(64,168,112,0.35)" }}
                     >
                       Save
                     </button>
                     <button
                       onClick={() => setSandboxModal((prev) => prev?.kind === "file" ? { ...prev, isEditing: false } : prev)}
-                      className="text-xs text-zinc-500 hover:text-zinc-300 border border-zinc-700 hover:border-zinc-500 px-3 py-1.5 rounded-lg transition-colors"
+                      className="btn-ghost"
                     >
                       Cancel
                     </button>
@@ -1464,32 +1746,57 @@ export default function ChatInterface() {
                 )}
                 {isFile && (
                   <button
+                    className="btn-ghost"
                     onClick={(e) => deleteSandboxFile(e, { path: fileModal!.path, name: fileModal!.name })}
-                    className="text-xs text-zinc-500 hover:text-red-400 border border-zinc-700 hover:border-red-500/50 px-3 py-1.5 rounded-lg transition-colors"
+                    onMouseEnter={e => {
+                      (e.currentTarget as HTMLElement).style.color = "var(--red)";
+                      (e.currentTarget as HTMLElement).style.borderColor = "rgba(192,90,72,0.4)";
+                    }}
+                    onMouseLeave={e => {
+                      (e.currentTarget as HTMLElement).style.color = "var(--text-muted)";
+                      (e.currentTarget as HTMLElement).style.borderColor = "var(--border)";
+                    }}
                   >
                     Delete
                   </button>
                 )}
                 <button
                   onClick={() => setSandboxModal(null)}
-                  className="text-zinc-500 hover:text-zinc-200 text-lg leading-none transition-colors w-8 h-8 flex items-center justify-center rounded-lg hover:bg-zinc-800"
+                  className="text-lg leading-none transition-colors w-8 h-8 flex items-center justify-center rounded-lg"
+                  style={{ color: "var(--text-muted)" }}
+                  onMouseEnter={e => {
+                    (e.currentTarget as HTMLElement).style.color = "var(--text)";
+                    (e.currentTarget as HTMLElement).style.background = "var(--surface-hover)";
+                  }}
+                  onMouseLeave={e => {
+                    (e.currentTarget as HTMLElement).style.color = "var(--text-muted)";
+                    (e.currentTarget as HTMLElement).style.background = "transparent";
+                  }}
                 >
                   ✕
                 </button>
               </div>
             </div>
 
-            {/* Modal body */}
             <div className="flex-1 overflow-hidden">
               {isFile && isEditing ? (
                 <textarea
                   value={fileModal!.editContent}
                   onChange={(e) => setSandboxModal((prev) => prev?.kind === "file" ? { ...prev, editContent: e.target.value } : prev)}
-                  className="w-full h-full bg-transparent text-zinc-300 text-sm font-mono px-6 py-5 resize-none outline-none leading-relaxed"
+                  className="w-full h-full text-sm px-6 py-5 resize-none outline-none leading-relaxed"
+                  style={{
+                    background: "var(--bg)",
+                    color: "var(--text-secondary)",
+                    fontFamily: "var(--font-mono)",
+                    caretColor: "var(--accent)",
+                  }}
                   spellCheck={false}
                 />
               ) : isImage ? (
-                <div className="w-full h-full flex items-center justify-center p-8 bg-zinc-950/50">
+                <div
+                  className="w-full h-full flex items-center justify-center p-8 overflow-auto"
+                  style={{ background: "var(--bg)" }}
+                >
                   {/* eslint-disable-next-line @next/next/no-img-element */}
                   <img src={fileUrl} alt={name} className="max-w-full max-h-full object-contain rounded-lg" />
                 </div>
@@ -1497,7 +1804,8 @@ export default function ChatInterface() {
                 <iframe src={fileUrl} className="w-full h-full border-0" title={name} />
               ) : isSvg ? (
                 <div
-                  className="w-full h-full flex items-center justify-center p-8 bg-zinc-950/50 overflow-auto"
+                  className="w-full h-full flex items-center justify-center p-8 overflow-auto"
+                  style={{ background: "var(--bg)" }}
                   dangerouslySetInnerHTML={{ __html: sandboxModal.content }}
                 />
               ) : isHtml ? (
@@ -1508,7 +1816,14 @@ export default function ChatInterface() {
                   title={name}
                 />
               ) : (
-                <pre className="w-full h-full overflow-auto text-sm text-zinc-300 px-6 py-5 leading-relaxed whitespace-pre-wrap break-words font-mono bg-transparent">
+                <pre
+                  className="w-full h-full overflow-auto text-sm px-6 py-5 leading-relaxed whitespace-pre-wrap break-words"
+                  style={{
+                    color: "var(--text-secondary)",
+                    fontFamily: "var(--font-mono)",
+                    background: "var(--bg)",
+                  }}
+                >
                   {displayContent}
                 </pre>
               )}
