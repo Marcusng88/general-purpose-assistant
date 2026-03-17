@@ -1,5 +1,5 @@
 ---
-name: code_review
+name: code-review
 description: Perform thorough code reviews covering correctness, security, performance, readability, and maintainability
 ---
 

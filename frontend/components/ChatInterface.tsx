@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import MessageBubble, {
+  type Artifact,
   type Message,
   type Step,
   type ToolCall,
@@ -56,6 +57,10 @@ type SSEData = {
   data?: unknown;
   component?: string;
   props?: Record<string, unknown>;
+  // artifacts
+  artifact_id?: string;
+  artifact_type?: string;
+  title?: string;
   // error
   message?: string;
 };
@@ -346,6 +351,76 @@ export default function ChatInterface() {
                   prev.map((m) =>
                     m.id === assistantId
                       ? { ...m, checkpointId: data.checkpoint_id }
+                      : m
+                  )
+                );
+              }
+              break;
+
+            /* ── Artifact streaming: start / chunk / end ── */
+            case "artifact_start":
+              if (data.artifact_id && data.artifact_type) {
+                const newArtifact: Artifact = {
+                  id: data.artifact_id,
+                  artifact_type: data.artifact_type as "html" | "svg",
+                  title: data.title,
+                  content: "",
+                  isStreaming: true,
+                };
+                setMessages((prev) =>
+                  prev.map((m) =>
+                    m.id === assistantId
+                      ? { ...m, artifacts: [...(m.artifacts ?? []), newArtifact] }
+                      : m
+                  )
+                );
+              }
+              break;
+
+            case "artifact_chunk":
+              if (data.artifact_id && data.content) {
+                setMessages((prev) =>
+                  prev.map((m) => {
+                    if (m.id !== assistantId) return m;
+                    const artifacts = (m.artifacts ?? []).map((a) =>
+                      a.id === data.artifact_id
+                        ? { ...a, content: a.content + data.content }
+                        : a
+                    );
+                    return { ...m, artifacts };
+                  })
+                );
+              }
+              break;
+
+            case "artifact_end":
+              if (data.artifact_id) {
+                setMessages((prev) =>
+                  prev.map((m) => {
+                    if (m.id !== assistantId) return m;
+                    const artifacts = (m.artifacts ?? []).map((a) =>
+                      a.id === data.artifact_id ? { ...a, isStreaming: false } : a
+                    );
+                    return { ...m, artifacts };
+                  })
+                );
+              }
+              break;
+
+            /* ── Artifact: legacy single-event format (fallback) ── */
+            case "artifact":
+              if (data.artifact_id && data.artifact_type && data.content !== undefined) {
+                const newArtifact: Artifact = {
+                  id: data.artifact_id,
+                  artifact_type: data.artifact_type as "html" | "svg",
+                  title: data.title,
+                  content: data.content,
+                  isStreaming: false,
+                };
+                setMessages((prev) =>
+                  prev.map((m) =>
+                    m.id === assistantId
+                      ? { ...m, artifacts: [...(m.artifacts ?? []), newArtifact] }
                       : m
                   )
                 );

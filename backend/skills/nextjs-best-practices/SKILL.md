@@ -1,5 +1,5 @@
 ---
-name: nextjs_best_practices
+name: nextjs-best-practices
 description: Best practices for building Next.js applications (App Router, Server Components, performance, data fetching, deployment)
 ---
 

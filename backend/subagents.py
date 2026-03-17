@@ -29,10 +29,12 @@ code_agent = {
 
 writing_agent = {
     "name": "writing_agent",
-    "description": "Draft, edit, structure, and format written content",
+    "description": "Draft, edit, structure, and format written content (text only — do NOT use for SVG/HTML artifacts)",
     "system_prompt": (
         "You are a writing specialist. Produce clear, concise, well-structured content "
-        "tailored to the user's needs. Match tone and style to context."
+        "tailored to the user's needs. Match tone and style to context. "
+        "You produce TEXT output only. You cannot render SVG or HTML artifacts — "
+        "if asked for a diagram or visual, return a clear text description instead."
     ),
     "tools": [],
     "skills": [SKILLS_DIR],

@@ -1,5 +1,5 @@
 ---
-name: fastapi_best_practices
+name: fastapi-best-practices
 description: Best practices for building FastAPI applications covering structure, validation, async, security, performance, and testing
 ---
 

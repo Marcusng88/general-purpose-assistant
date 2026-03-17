@@ -1,11 +1,241 @@
 """SSE streaming helpers: event translation and response factory."""
 
 import json
+import re
 from typing import AsyncGenerator
 
 from fastapi.responses import StreamingResponse
 
 from subagents import SUBAGENT_NAMES
+
+
+# ── Artifact stream parser ─────────────────────────────────────────────────────
+
+class ArtifactStreamParser:
+    """
+    Streaming artifact parser that detects <artifact> tags (and bare <svg>
+    blocks) in a token stream and emits three events per artifact so the
+    frontend can render in real-time:
+
+        artifact_start  — opening tag fully parsed  (artifact_id, artifact_type, title)
+        artifact_chunk  — body content as it arrives (artifact_id, content)
+        artifact_end    — closing tag found          (artifact_id)
+
+    Regular text outside artifacts is emitted as `token` events.
+
+    Usage:
+        parser = ArtifactStreamParser()
+        for chunk in token_stream:
+            for event in parser.feed(chunk):
+                yield event
+        for event in parser.flush():
+            yield event
+    """
+
+    _ART_OPEN = "<artifact"
+    _ART_CLOSE = "</artifact>"
+    _SVG_OPEN = "<svg"
+    _SVG_CLOSE = "</svg>"
+
+    def __init__(self) -> None:
+        self._buf = ""
+        self._state = "normal"      # normal | buf_open | in_body
+        self._counter = 0
+        self._current_id: str | None = None
+        self._current_kind: str | None = None   # "artifact" | "svg"
+        self._svg_depth = 0
+
+    # ── Public API ─────────────────────────────────────────────────────────────
+
+    def feed(self, text: str) -> list[dict]:
+        """Feed a text chunk; returns a list of events to emit."""
+        self._buf += text
+        events: list[dict] = []
+        while True:
+            prev = len(self._buf)
+            if self._state == "normal":
+                self._step_normal(events)
+            elif self._state == "buf_open":
+                self._step_buf_open(events)
+            elif self._state == "in_body":
+                self._step_in_body(events)
+            else:
+                break
+            if len(self._buf) == prev:
+                break   # no progress — need more input
+        return events
+
+    def flush(self) -> list[dict]:
+        """Flush any remaining buffered content."""
+        if not self._buf:
+            return []
+        events: list[dict] = []
+        if self._state == "in_body" and self._current_id:
+            events.append({"type": "artifact_chunk", "artifact_id": self._current_id, "content": self._buf})
+            events.append({"type": "artifact_end", "artifact_id": self._current_id})
+        else:
+            events.append({"type": "token", "content": self._buf})
+        self._buf = ""
+        return events
+
+    # ── State handlers ─────────────────────────────────────────────────────────
+
+    def _step_normal(self, events: list[dict]) -> None:
+        """Scan for artifact/svg openers; emit safe text as tokens."""
+        art = self._buf.find(self._ART_OPEN)
+        svg = self._buf.find(self._SVG_OPEN)
+        candidates = [(p, k) for p, k in [(art, "artifact"), (svg, "svg")] if p >= 0]
+
+        if not candidates:
+            safe = self._safe_normal_len()
+            if safe > 0:
+                events.append({"type": "token", "content": self._buf[:safe]})
+                self._buf = self._buf[safe:]
+            return
+
+        start, kind = min(candidates, key=lambda x: x[0])
+        if start > 0:
+            events.append({"type": "token", "content": self._buf[:start]})
+            self._buf = self._buf[start:]
+        self._state = "buf_open"
+        self._current_kind = kind
+
+    def _step_buf_open(self, events: list[dict]) -> None:
+        """Buffer until the opening tag's '>' is found, then emit artifact_start."""
+        gt = self._buf.find(">")
+        if gt == -1:
+            return  # need more data
+
+        open_tag = self._buf[: gt + 1]
+        self._buf = self._buf[gt + 1 :]
+        self._counter += 1
+        self._current_id = f"artifact_{self._counter}"
+
+        if self._current_kind == "artifact":
+            m = re.match(r"<artifact([^>]*)>", open_tag, re.DOTALL)
+            if not m:
+                # Malformed — treat as plain text
+                events.append({"type": "token", "content": open_tag})
+                self._reset()
+                return
+            attrs = m.group(1)
+            type_m = re.search(r'type=["\']([^"\']+)["\']', attrs)
+            title_m = re.search(r'title=["\']([^"\']+)["\']', attrs)
+            artifact_type = type_m.group(1) if type_m else "html"
+            title = title_m.group(1) if title_m else None
+            events.append({
+                "type": "artifact_start",
+                "artifact_id": self._current_id,
+                "artifact_type": artifact_type,
+                "title": title,
+            })
+        else:
+            # Bare <svg> — opening tag is first chunk of content
+            events.append({
+                "type": "artifact_start",
+                "artifact_id": self._current_id,
+                "artifact_type": "svg",
+                "title": "Diagram",
+            })
+            events.append({"type": "artifact_chunk", "artifact_id": self._current_id, "content": open_tag})
+            self._svg_depth = 1
+
+        self._state = "in_body"
+
+    def _step_in_body(self, events: list[dict]) -> None:
+        """Stream body chunks until the matching close tag."""
+        if self._current_kind == "svg":
+            self._step_svg_body(events)
+        else:
+            self._step_artifact_body(events)
+
+    def _step_artifact_body(self, events: list[dict]) -> None:
+        close = self._buf.find(self._ART_CLOSE)
+        if close == -1:
+            safe = self._safe_body_len(self._ART_CLOSE)
+            if safe > 0:
+                events.append({"type": "artifact_chunk", "artifact_id": self._current_id, "content": self._buf[:safe]})
+                self._buf = self._buf[safe:]
+            return
+        body = self._buf[:close]
+        self._buf = self._buf[close + len(self._ART_CLOSE):]
+        if body:
+            events.append({"type": "artifact_chunk", "artifact_id": self._current_id, "content": body})
+        events.append({"type": "artifact_end", "artifact_id": self._current_id})
+        self._reset()
+
+    def _step_svg_body(self, events: list[dict]) -> None:
+        """Handle bare SVG body with depth tracking for nested <svg> elements."""
+        while True:
+            open_pos = self._buf.find(self._SVG_OPEN)
+            close_pos = self._buf.find(self._SVG_CLOSE)
+
+            if close_pos == -1:
+                safe = self._safe_body_len(self._SVG_CLOSE)
+                if safe > 0:
+                    events.append({"type": "artifact_chunk", "artifact_id": self._current_id, "content": self._buf[:safe]})
+                    self._buf = self._buf[safe:]
+                return
+
+            # Nested <svg opener before close
+            if open_pos != -1 and open_pos < close_pos:
+                gt = self._buf.find(">", open_pos)
+                if gt == -1:
+                    if open_pos > 0:
+                        events.append({"type": "artifact_chunk", "artifact_id": self._current_id, "content": self._buf[:open_pos]})
+                        self._buf = self._buf[open_pos:]
+                    return
+                self._svg_depth += 1
+                chunk = self._buf[: gt + 1]
+                self._buf = self._buf[gt + 1 :]
+                events.append({"type": "artifact_chunk", "artifact_id": self._current_id, "content": chunk})
+                continue
+
+            # Found </svg>
+            self._svg_depth -= 1
+            end_pos = close_pos + len(self._SVG_CLOSE)
+            if self._svg_depth > 0:
+                # Still inside a nested svg
+                chunk = self._buf[:end_pos]
+                self._buf = self._buf[end_pos:]
+                events.append({"type": "artifact_chunk", "artifact_id": self._current_id, "content": chunk})
+                continue
+
+            # Root SVG closed
+            body = self._buf[:close_pos]
+            self._buf = self._buf[end_pos:]
+            if body:
+                events.append({"type": "artifact_chunk", "artifact_id": self._current_id, "content": body})
+            events.append({"type": "artifact_end", "artifact_id": self._current_id})
+            self._reset()
+            return
+
+    # ── Helpers ────────────────────────────────────────────────────────────────
+
+    def _reset(self) -> None:
+        self._state = "normal"
+        self._current_id = None
+        self._current_kind = None
+        self._svg_depth = 0
+
+    def _safe_normal_len(self) -> int:
+        """Bytes safe to emit without risking splitting a partial opener."""
+        buf = self._buf
+        min_safe = len(buf)
+        for prefix in (self._ART_OPEN, self._SVG_OPEN):
+            for i in range(1, len(prefix) + 1):
+                if buf.endswith(prefix[:i]):
+                    min_safe = min(min_safe, len(buf) - i)
+                    break
+        return min_safe
+
+    def _safe_body_len(self, close_tag: str) -> int:
+        """Bytes safe to emit in body state without risking splitting close tag."""
+        buf = self._buf
+        for i in range(len(close_tag), 0, -1):
+            if buf.endswith(close_tag[:i]):
+                return len(buf) - i
+        return len(buf)
 
 
 # ── Content helpers ────────────────────────────────────────────────────────────
@@ -66,12 +296,13 @@ async def stream_agent_events(
     Outbound event types
     ────────────────────
     thread_id        — resolved thread id
-    token            — main-agent text chunk
+    token            — main-agent text chunk (artifact tags stripped)
     reasoning        — thinking / reasoning token (extended-thinking models)
     subagent_token   — token from a named subagent
     tool_start       — a tool invocation began  (includes args)
     tool_end         — a tool invocation ended  (includes result)
     interrupt        — HITL pause waiting for human decision
+    artifact         — inline rendered content (html/svg) extracted from token stream
     structured_output — agent's structuredResponse value (if any)
     checkpoint       — latest checkpoint_id after the run
     error            — unrecoverable error
@@ -79,6 +310,8 @@ async def stream_agent_events(
     """
     if active_subagent_runs is None:
         active_subagent_runs = {}
+
+    parser = ArtifactStreamParser()
 
     try:
         async for event in agent.astream_events(input_data, config=config, version="v2"):
@@ -107,7 +340,8 @@ async def stream_agent_events(
                     if active_subagent:
                         yield f"data: {json.dumps({'type': 'subagent_token', 'content': text, 'agent': active_subagent})}\n\n"
                     else:
-                        yield f"data: {json.dumps({'type': 'token', 'content': text})}\n\n"
+                        for evt in parser.feed(text):
+                            yield f"data: {json.dumps(evt)}\n\n"
 
             # ── Tool start ────────────────────────────────────────────────────
             elif event_name == "on_tool_start":
@@ -151,6 +385,10 @@ async def stream_agent_events(
             return  # don't emit done after interrupt
 
         yield f"data: {json.dumps({'type': 'error', 'message': str(exc)})}\n\n"
+
+    # ── Flush artifact parser (emit any buffered text/artifacts) ───────────────
+    for evt in parser.flush():
+        yield f"data: {json.dumps(evt)}\n\n"
 
     # ── Post-stream: checkpoint + structured output ────────────────────────────
     try:

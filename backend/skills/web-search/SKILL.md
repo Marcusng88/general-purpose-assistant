@@ -1,5 +1,5 @@
 ---
-name: web_search
+name: web-search
 description: Best practices for web research — query formulation, source evaluation, and result synthesis
 ---
 

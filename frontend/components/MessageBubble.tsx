@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useState, useEffect, useRef } from "react";
 import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
 
@@ -29,6 +29,15 @@ export type Interrupt = {
   description?: string;
 };
 
+export type Artifact = {
+  id: string;
+  artifact_type: "html" | "svg";
+  title?: string;
+  content: string;
+  /** True while artifact body is still streaming in */
+  isStreaming?: boolean;
+};
+
 export type Message = {
   id: string;
   role: "user" | "assistant";
@@ -41,6 +50,7 @@ export type Message = {
   steps?: Step[];
   structuredOutput?: unknown;
   interrupt?: Interrupt;
+  artifacts?: Artifact[];
   checkpointId?: string;
   isStreaming?: boolean;
 };
@@ -195,6 +205,15 @@ export default function MessageBubble({
                 <span className="w-1.5 h-1.5 bg-zinc-500 rounded-full animate-bounce [animation-delay:300ms]" />
               </div>
             )}
+          </div>
+        )}
+
+        {/* ── Artifact cards ── */}
+        {message.artifacts && message.artifacts.length > 0 && (
+          <div className="w-full space-y-2">
+            {message.artifacts.map((artifact) => (
+              <ArtifactCard key={artifact.id} artifact={artifact} />
+            ))}
           </div>
         )}
 
@@ -539,6 +558,102 @@ function StructuredOutputCard({ data }: { data: unknown }) {
             {JSON.stringify(data, null, 2)}
           </pre>
         </div>
+      )}
+    </div>
+  );
+}
+
+/* ── Artifact card ───────────────────────────────────────────── */
+
+function ArtifactCard({ artifact }: { artifact: Artifact }) {
+  const [viewSource, setViewSource] = useState(false);
+  const [copied, setCopied] = useState(false);
+  const sourceRef = useRef<HTMLPreElement>(null);
+  const isStreaming = !!artifact.isStreaming;
+  const isSvg = artifact.artifact_type === "svg";
+
+  // Auto-scroll source preview to bottom while streaming
+  useEffect(() => {
+    if (isStreaming && sourceRef.current) {
+      sourceRef.current.scrollTop = sourceRef.current.scrollHeight;
+    }
+  }, [artifact.content, isStreaming]);
+
+  const handleCopy = () => {
+    navigator.clipboard.writeText(artifact.content).then(() => {
+      setCopied(true);
+      setTimeout(() => setCopied(false), 2000);
+    });
+  };
+
+  return (
+    <div className="w-full border border-zinc-700/50 rounded-xl overflow-hidden">
+      {/* Header */}
+      <div className="flex items-center gap-2 px-3 py-2 bg-zinc-800/70 border-b border-zinc-700/40">
+        <span className="text-[10px] font-mono px-1.5 py-0.5 rounded bg-indigo-500/20 text-indigo-300 uppercase tracking-wider shrink-0">
+          {artifact.artifact_type}
+        </span>
+        <span className="text-xs text-zinc-300 font-medium flex-1 truncate">
+          {artifact.title || "Artifact"}
+        </span>
+        {isStreaming ? (
+          <span className="flex items-center gap-1.5 text-[10px] text-indigo-300/70 shrink-0">
+            <span className="w-1.5 h-1.5 rounded-full bg-indigo-400 animate-pulse" />
+            Generating…
+          </span>
+        ) : (
+          <>
+            <button
+              onClick={handleCopy}
+              className="text-[10px] text-zinc-500 hover:text-zinc-300 transition-colors shrink-0"
+            >
+              {copied ? "✓ Copied" : "Copy"}
+            </button>
+            <button
+              onClick={() => setViewSource((v) => !v)}
+              className={`text-[10px] transition-colors shrink-0 ${
+                viewSource ? "text-indigo-400" : "text-zinc-500 hover:text-zinc-300"
+              }`}
+            >
+              {viewSource ? "Preview" : "Source"}
+            </button>
+          </>
+        )}
+      </div>
+
+      {/* Content */}
+      {isStreaming ? (
+        // Streaming: show scrolling source code with cursor
+        <div className="relative bg-zinc-950/60">
+          <pre
+            ref={sourceRef}
+            className="p-3 text-[11px] text-zinc-500 font-mono whitespace-pre-wrap break-words leading-relaxed max-h-52 overflow-y-auto"
+          >
+            {artifact.content}
+            <span className="inline-block w-1 h-3 bg-indigo-400 ml-0.5 animate-pulse rounded-sm align-middle" />
+          </pre>
+          {/* Fade at bottom */}
+          <div className="absolute bottom-0 left-0 right-0 h-6 bg-gradient-to-t from-zinc-950/80 to-transparent pointer-events-none" />
+        </div>
+      ) : viewSource ? (
+        <div className="bg-zinc-900/60 max-h-80 overflow-y-auto">
+          <pre className="p-3 text-[11px] text-zinc-400 font-mono whitespace-pre-wrap break-words leading-relaxed">
+            {artifact.content}
+          </pre>
+        </div>
+      ) : isSvg ? (
+        <div
+          className="p-4 bg-zinc-900/40 flex items-center justify-center min-h-[180px] overflow-auto"
+          dangerouslySetInnerHTML={{ __html: artifact.content }}
+        />
+      ) : (
+        <iframe
+          srcDoc={artifact.content}
+          className="w-full border-0 block"
+          style={{ height: "450px" }}
+          sandbox="allow-scripts allow-forms allow-pointer-lock"
+          title={artifact.title || "HTML Artifact"}
+        />
       )}
     </div>
   );
