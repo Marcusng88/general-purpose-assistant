@@ -2,6 +2,7 @@
 
 import json
 import re
+import uuid
 from typing import AsyncGenerator
 
 from fastapi.responses import StreamingResponse
@@ -40,7 +41,6 @@ class ArtifactStreamParser:
     def __init__(self) -> None:
         self._buf = ""
         self._state = "normal"      # normal | buf_open | in_body
-        self._counter = 0
         self._current_id: str | None = None
         self._current_kind: str | None = None   # "artifact" | "svg"
         self._svg_depth = 0
@@ -108,8 +108,7 @@ class ArtifactStreamParser:
 
         open_tag = self._buf[: gt + 1]
         self._buf = self._buf[gt + 1 :]
-        self._counter += 1
-        self._current_id = f"artifact_{self._counter}"
+        self._current_id = f"artifact_{uuid.uuid4().hex[:8]}"
 
         if self._current_kind == "artifact":
             m = re.match(r"<artifact([^>]*)>", open_tag, re.DOTALL)

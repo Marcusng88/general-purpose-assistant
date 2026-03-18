@@ -1,6 +1,7 @@
 """API route handlers for the General Purpose Assistant."""
 
 import asyncio
+import datetime
 import json
 import mimetypes
 import uuid
@@ -21,16 +22,30 @@ from schemas import (
 from streaming import sse_response, stream_agent_events
 
 WORKSPACE = Path(__file__).parent / "workspace"
-_EXCLUDED_NAMES = {"AGENTS.md", "SOUL.md", "SKILL.md"}
-_EXCLUDED_DIRS = {"skills"}
+
+# All agent-internal top-level directories — never shown to users
+_EXCLUDED_DIRS = {
+    "core", "memory", "tasks", "planning", "reflection",
+    "knowledge", "cron", "state", "skills",
+}
 
 
 def _is_excluded(parts: tuple[str, ...]) -> bool:
     """True if this path should be hidden from the workspace file listing."""
-    return (
-        any(p in _EXCLUDED_DIRS for p in parts[:-1])
-        or parts[-1] in _EXCLUDED_NAMES
-    )
+    # Hide anything inside an agent-internal directory
+    if parts[0] in _EXCLUDED_DIRS:
+        return True
+    # Hide all markdown files (agent config / memory)
+    if parts[-1].endswith(".md"):
+        return True
+    return False
+
+_MYT = datetime.timezone(datetime.timedelta(hours=8))
+
+
+def _now_myt() -> str:
+    return datetime.datetime.now(_MYT).strftime("%Y-%m-%d %H:%M:%S MYT")
+
 
 router = APIRouter()
 
@@ -66,7 +81,12 @@ async def chat(body: ChatRequest, agent: AgentDep) -> None:
         yield f"data: {json.dumps({'type': 'thread_id', 'thread_id': thread_id})}\n\n"
         async for chunk in stream_agent_events(
             agent,
-            {"messages": [{"role": "user", "content": body.message}]},
+            {
+                "messages": [
+                    {"role": "system", "content": f"Current datetime: {_now_myt()}"},
+                    {"role": "user", "content": body.message},
+                ]
+            },
             config,
         ):
             yield chunk
@@ -244,7 +264,7 @@ async def update_workspace_file(request: Request, path: str = Query(...)) -> dic
     sandbox_home: str | None = getattr(request.app.state, "sandbox_home", None)
     backend = getattr(request.app.state, "backend", None)
 
-    _MIRROR_FILENAMES = {"AGENTS.md", "SOUL.md"}
+    _MIRROR_FILENAMES = {"AGENTS.md", "SOUL.md", "IDENTITY.md", "USER.md", "HEARTBEAT.md", "CRON.md"}
 
     if using_sandbox and backend is not None and sandbox_home:
         full_path = f"{sandbox_home}/{path}"

@@ -57,26 +57,13 @@ else:
 
 # ── System prompt ──────────────────────────────────────────────────────────────
 
-_DATE = datetime.date.today().isoformat()
+_MYT = datetime.timezone(datetime.timedelta(hours=8))
+_DATETIME = datetime.datetime.now(_MYT).strftime("%Y-%m-%d %H:%M:%S MYT")
 
-_SYSTEM_PROMPT = (
-    f"You are a general-purpose assistant with a soul. Follow AGENTS.md. Today's date is {_DATE}. "
-    "CRITICAL RULES: "
-    "(1) Never narrate your internal process — do not write 'I will...', 'I've started...', "
-    "'My next step is...' in your response. Go straight to the result. "
-    "(2) write_todos is for complex multi-step tasks ONLY (3+ distinct phases). "
-    "NEVER call write_todos for: visualizations, simple questions, single-step tasks, "
-    "or anything you can do in one action. "
-    "After any write_todos call, you MUST immediately take the NEXT action — never stop after write_todos. "
-    "(3) VISUALIZATION CAPABILITY: You CAN and MUST create diagrams, charts, and visual outputs "
-    "by emitting artifact tags directly in your response text. "
-    "For diagrams/flowcharts/architecture: output <artifact type=\"svg\" title=\"...\"><svg ...>...</svg></artifact>. "
-    "For charts/interactive visuals: output <artifact type=\"html\" title=\"...\"><!DOCTYPE html>...</artifact>. "
-    "NEVER say you cannot create visualizations. Load the svg-artifact or html-artifact skill first, "
-    "then emit the artifact tag. "
-    "The artifact tags are parsed by the system and rendered as visual output in the UI. "
-    "(4) For any visualization request: skip write_todos entirely. Immediately load the skill, then produce the artifact."
-)
+_SYSTEM_PROMPT = f"""You are a general-purpose autonomous assistant. Current datetime is {_DATETIME}.
+
+Read core/AGENTS.md for your full identity, workspace layout, and behavioral guidelines.
+"""
 
 # ── Agent factory ──────────────────────────────────────────────────────────────
 

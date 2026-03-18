@@ -47,8 +47,8 @@ def run_code(code: str) -> str:
 def run_script(script_path: str, script_args: str = "") -> str:
     """Run a Python script file by path (relative to project root) with optional arguments.
     Use this instead of run_code when executing skill scripts like logo/generate.py.
-    Pass script_args as a space-separated string, e.g. script_args="--brand Marcus --style modern".
-    Example: run_script("backend/skills/ckmdesign/scripts/logo/generate.py", "--brand Marcus --style modern")
+    Pass script_args as a space-separated string, e.g. script_args="--brand User --style modern".
+    Example: run_script("backend/skills/ckmdesign/scripts/logo/generate.py", "--brand User --style modern")
     """
     full_path = ROOT / script_path
     if not full_path.exists():

@@ -212,3 +212,13 @@ __marimo__/
 
 .next/
 node_modules/
+
+# Workspace runtime state (workspace-template/ is the clean quickstart copy)
+backend/workspace/core/
+backend/workspace/memory/
+backend/workspace/tasks/
+backend/workspace/planning/
+backend/workspace/reflection/
+backend/workspace/knowledge/
+backend/workspace/cron/
+backend/workspace/state/

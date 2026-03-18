@@ -15,12 +15,16 @@ settings = get_settings()
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     from agent import build_agent, DB_PATH, backend, USING_SANDBOX, SANDBOX_HOME
+    from scheduler import start_scheduler, stop_scheduler
     async with AsyncSqliteSaver.from_conn_string(str(DB_PATH)) as checkpointer:
-        app.state.agent = build_agent(checkpointer)
+        agent = build_agent(checkpointer)
+        app.state.agent = agent
         app.state.backend = backend
         app.state.using_sandbox = USING_SANDBOX
         app.state.sandbox_home = SANDBOX_HOME
+        await start_scheduler(agent)
         yield
+        await stop_scheduler()
 
 
 app = FastAPI(title="General Purpose Assistant API", lifespan=lifespan)

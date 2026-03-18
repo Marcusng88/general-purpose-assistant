@@ -83,7 +83,8 @@ if settings.daytona_api_key:
 
     print(f"[sandbox] home={_home!r}  workspace={_workspace!r}")
 
-    backend = _EnvAwareDaytonaSandbox(sandbox=_raw_sandbox)
+    backend     = _EnvAwareDaytonaSandbox(sandbox=_raw_sandbox)
+    RAW_SANDBOX = _raw_sandbox  # exposed for utility scripts (e.g. reset_sandbox.py)
 
     # Seed the sandbox with local workspace files so MemoryMiddleware can read them.
     _seed_files = [
@@ -94,7 +95,14 @@ if settings.daytona_api_key:
     if _seed_files:
         backend.upload_files(_seed_files)
 
-    MEMORY_SOURCES = [f"{_workspace}/AGENTS.md", f"{_workspace}/SOUL.md"]
+    MEMORY_SOURCES = [
+        f"{_workspace}/core/AGENTS.md",
+        f"{_workspace}/core/SOUL.md",
+        f"{_workspace}/core/IDENTITY.md",
+        f"{_workspace}/core/USER.md",
+        f"{_workspace}/core/HEARTBEAT.md",
+        f"{_workspace}/core/CRON.md",
+    ]
     SKILLS_DIR     = f"{_workspace}/skills/"
     USING_SANDBOX  = True
     SANDBOX_HOME   = _workspace
@@ -105,7 +113,14 @@ else:
     from deepagents.backends.filesystem import FilesystemBackend
 
     backend       = FilesystemBackend(root_dir=str(LOCAL_WORKSPACE), virtual_mode=False)
-    MEMORY_SOURCES = ["AGENTS.md", "SOUL.md"]
+    MEMORY_SOURCES = [
+        "core/AGENTS.md",
+        "core/SOUL.md",
+        "core/IDENTITY.md",
+        "core/USER.md",
+        "core/HEARTBEAT.md",
+        "core/CRON.md",
+    ]
     SKILLS_DIR     = "skills/"
     USING_SANDBOX  = False
     SANDBOX_HOME   = None
