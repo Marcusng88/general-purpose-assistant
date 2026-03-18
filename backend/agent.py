@@ -95,27 +95,18 @@ def build_agent(checkpointer):
 
 # ── Memory-file sync helpers ───────────────────────────────────────────────────
 
-_SYNC_FILENAMES = ["AGENTS.md", "SOUL.md"]
-
 
 async def sync_memory_to_sandbox() -> None:
-    """Push AGENTS.md, SOUL.md, and skills/ from local → sandbox before each request."""
+    """Push all local workspace files → sandbox before each request."""
     if not USING_SANDBOX:
         return
 
     files: list[tuple[str, bytes]] = []
 
-    for filename in _SYNC_FILENAMES:
-        local = LOCAL_WORKSPACE / filename
-        if local.exists():
-            files.append((f"{SANDBOX_HOME}/{filename}", local.read_bytes()))
-
-    skills_local = LOCAL_WORKSPACE / "skills"
-    if skills_local.exists():
-        for f in skills_local.rglob("*"):
-            if f.is_file():
-                rel = f.relative_to(LOCAL_WORKSPACE).as_posix()
-                files.append((f"{SANDBOX_HOME}/{rel}", f.read_bytes()))
+    for f in LOCAL_WORKSPACE.rglob("*"):
+        if f.is_file():
+            rel = f.relative_to(LOCAL_WORKSPACE).as_posix()
+            files.append((f"{SANDBOX_HOME}/{rel}", f.read_bytes()))
 
     if files:
         try:
@@ -125,55 +116,41 @@ async def sync_memory_to_sandbox() -> None:
 
 
 async def sync_memory_from_sandbox() -> dict:
-    """Pull AGENTS.md, SOUL.md, and skills/ from sandbox → local after each response."""
+    """Pull all sandbox workspace files → local, replacing local copies."""
     report: dict = {
         "sandbox": USING_SANDBOX,
-        "memory": [],
-        "skills_found": [],
-        "skills_written": [],
+        "files_found": [],
+        "files_written": [],
         "errors": [],
     }
 
     if not USING_SANDBOX:
         return report
 
-    # --- memory files ---
-    for filename in _SYNC_FILENAMES:
-        sandbox_path = f"{SANDBOX_HOME}/{filename}"
-        local_path   = LOCAL_WORKSPACE / filename
-        try:
-            results = await asyncio.to_thread(backend.download_files, [sandbox_path])
-            if results and results[0].content is not None:
-                content: bytes = results[0].content
-                if not local_path.exists() or local_path.read_bytes() != content:
-                    local_path.write_bytes(content)
-                    report["memory"].append(filename)
-        except Exception as exc:
-            report["errors"].append(f"{filename}: {exc}")
-
-    # --- skills directory ---
     try:
         file_infos = await asyncio.to_thread(
-            backend.glob_info, "**/*", f"{SANDBOX_HOME}/skills"
+            backend.glob_info, "**/*", SANDBOX_HOME
         )
         for fi in file_infos:
             if fi.get("is_dir"):
                 continue
             full_path: str = fi["path"]
             rel = full_path.removeprefix(SANDBOX_HOME).lstrip("/")
-            report["skills_found"].append(rel)
+            if not rel:
+                continue
+            report["files_found"].append(rel)
             local_path = LOCAL_WORKSPACE / rel
             try:
                 results = await asyncio.to_thread(backend.download_files, [full_path])
                 if results and results[0].content is not None:
-                    content = results[0].content
+                    content: bytes = results[0].content
                     if not local_path.exists() or local_path.read_bytes() != content:
                         local_path.parent.mkdir(parents=True, exist_ok=True)
                         local_path.write_bytes(content)
-                        report["skills_written"].append(rel)
+                        report["files_written"].append(rel)
             except Exception as exc:
                 report["errors"].append(f"{rel}: {exc}")
     except Exception as exc:
-        report["errors"].append(f"skills glob failed: {exc}")
+        report["errors"].append(f"sandbox glob failed: {exc}")
 
     return report
