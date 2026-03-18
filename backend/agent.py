@@ -189,13 +189,15 @@ _SYNC_FILENAMES = ["AGENTS.md", "SOUL.md"]
 
 
 async def sync_memory_from_sandbox() -> None:
-    """Pull AGENTS.md and SOUL.md from the sandbox → local workspace.
+    """Pull AGENTS.md, SOUL.md, and the entire skills/ directory from sandbox → local.
 
-    Called after each agent response so agent-initiated edits are reflected
-    on the local filesystem immediately.
+    Called after each agent response so any agent-initiated edits (memory updates,
+    new or modified skills) are reflected on the local filesystem immediately.
     """
     if not _using_sandbox:
         return
+
+    # --- memory files ---
     for filename in _SYNC_FILENAMES:
         sandbox_path = f"{_home}/{filename}"
         local_path = _LOCAL_WORKSPACE / filename
@@ -208,20 +210,55 @@ async def sync_memory_from_sandbox() -> None:
         except Exception:
             pass
 
+    # --- skills directory ---
+    try:
+        file_infos = await asyncio.to_thread(backend.glob_info, "**/*", _home)
+        for fi in file_infos:
+            if fi.get("is_dir"):
+                continue
+            full_path: str = fi["path"]
+            rel = full_path.removeprefix(_home).lstrip("/")
+            if not rel.startswith("skills/"):
+                continue
+            local_path = _LOCAL_WORKSPACE / rel
+            try:
+                results = await asyncio.to_thread(backend.download_files, [full_path])
+                if results and results[0].content is not None:
+                    content = results[0].content
+                    if not local_path.exists() or local_path.read_bytes() != content:
+                        local_path.parent.mkdir(parents=True, exist_ok=True)
+                        local_path.write_bytes(content)
+            except Exception:
+                pass
+    except Exception:
+        pass
+
 
 async def sync_memory_to_sandbox() -> None:
-    """Push AGENTS.md and SOUL.md from local workspace → sandbox.
+    """Push AGENTS.md, SOUL.md, and the entire skills/ directory from local → sandbox.
 
     Called before each agent request so any user-made local edits (direct
-    file saves, IDE changes, etc.) are visible to the sandbox agent.
+    file saves, IDE changes, skill additions, etc.) are visible to the sandbox agent.
     """
     if not _using_sandbox:
         return
+
     files_to_upload = []
+
+    # --- memory files ---
     for filename in _SYNC_FILENAMES:
         local_path = _LOCAL_WORKSPACE / filename
         if local_path.exists():
             files_to_upload.append((f"{_home}/{filename}", local_path.read_bytes()))
+
+    # --- skills directory ---
+    skills_local = _LOCAL_WORKSPACE / "skills"
+    if skills_local.exists():
+        for local_file in skills_local.rglob("*"):
+            if local_file.is_file():
+                rel = local_file.relative_to(_LOCAL_WORKSPACE)
+                files_to_upload.append((f"{_home}/{rel.as_posix()}", local_file.read_bytes()))
+
     if files_to_upload:
         try:
             await asyncio.to_thread(backend.upload_files, files_to_upload)

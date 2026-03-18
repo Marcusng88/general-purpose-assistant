@@ -7,7 +7,7 @@ import uuid
 from pathlib import Path, PurePosixPath
 from typing import Annotated, Any, AsyncGenerator
 
-from fastapi import APIRouter, Depends, HTTPException, Query, Request
+from fastapi import APIRouter, Depends, File, HTTPException, Query, Request, UploadFile
 from fastapi.responses import Response
 
 from agent import sync_memory_from_sandbox, sync_memory_to_sandbox
@@ -244,7 +244,7 @@ async def update_workspace_file(request: Request, path: str = Query(...)) -> dic
     sandbox_home: str | None = getattr(request.app.state, "sandbox_home", None)
     backend = getattr(request.app.state, "backend", None)
 
-    _MEMORY_FILENAMES = {"AGENTS.md", "SOUL.md"}
+    _MIRROR_FILENAMES = {"AGENTS.md", "SOUL.md"}
 
     if using_sandbox and backend is not None and sandbox_home:
         full_path = f"{sandbox_home}/{path}"
@@ -252,10 +252,11 @@ async def update_workspace_file(request: Request, path: str = Query(...)) -> dic
             await asyncio.to_thread(backend.upload_files, [(full_path, body)])
         except Exception as exc:
             raise HTTPException(status_code=500, detail=f"Sandbox upload failed: {exc}")
-        # Mirror AGENTS.md / SOUL.md edits to local workspace immediately
+        # Mirror memory files and skills/** edits to local workspace immediately
         filename = path.split("/")[-1]
-        if filename in _MEMORY_FILENAMES:
-            local_path = WORKSPACE / filename
+        if filename in _MIRROR_FILENAMES or path.startswith("skills/"):
+            local_path = WORKSPACE / path
+            local_path.parent.mkdir(parents=True, exist_ok=True)
             local_path.write_bytes(body)
         return {"saved": path}
 
@@ -291,6 +292,11 @@ async def delete_workspace_file(request: Request, path: str = Query(...)) -> dic
             raise
         except Exception as exc:
             raise HTTPException(status_code=500, detail=f"Sandbox delete failed: {exc}")
+        # Mirror deletion of skills/** to local workspace
+        if path.startswith("skills/"):
+            local_path = WORKSPACE / path
+            if local_path.exists():
+                local_path.unlink()
         return {"deleted": path}
 
     # --- Local filesystem ---
@@ -303,6 +309,42 @@ async def delete_workspace_file(request: Request, path: str = Query(...)) -> dic
         raise HTTPException(status_code=404, detail="File not found")
     target.unlink()
     return {"deleted": path}
+
+
+@router.post("/workspace/upload")
+async def upload_workspace_files(
+    request: Request,
+    files: list[UploadFile] = File(...),
+) -> dict:
+    """Upload one or more files to the workspace (multipart/form-data)."""
+    using_sandbox: bool = getattr(request.app.state, "using_sandbox", False)
+    sandbox_home: str | None = getattr(request.app.state, "sandbox_home", None)
+    backend = getattr(request.app.state, "backend", None)
+
+    uploaded = []
+    for upload in files:
+        content = await upload.read()
+        # Strip any path component from the filename for safety
+        filename = Path(upload.filename or "upload").name
+
+        if using_sandbox and backend is not None and sandbox_home:
+            full_path = f"{sandbox_home}/{filename}"
+            try:
+                await asyncio.to_thread(backend.upload_files, [(full_path, content)])
+            except Exception as exc:
+                raise HTTPException(status_code=500, detail=f"Sandbox upload failed: {exc}")
+        else:
+            target = (WORKSPACE / filename).resolve()
+            try:
+                target.relative_to(WORKSPACE.resolve())
+            except ValueError:
+                raise HTTPException(status_code=400, detail="Invalid path")
+            target.parent.mkdir(parents=True, exist_ok=True)
+            target.write_bytes(content)
+
+        uploaded.append(filename)
+
+    return {"uploaded": uploaded}
 
 
 @router.get("/health", response_model=HealthResponse)

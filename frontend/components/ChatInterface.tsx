@@ -99,10 +99,13 @@ export default function ChatInterface() {
   const [showSandbox, setShowSandbox] = useState(false);
   const [sandboxFiles, setSandboxFiles] = useState<{ path: string; name: string }[]>([]);
   const [sandboxModal, setSandboxModal] = useState<SandboxModalData | null>(null);
+  const [attachedFiles, setAttachedFiles] = useState<{ name: string; content: string; binary: boolean; file: File }[]>([]);
 
   /* ── refs ── */
   const bottomRef = useRef<HTMLDivElement>(null);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
+  const chatFileInputRef = useRef<HTMLInputElement>(null);
+  const sandboxUploadRef = useRef<HTMLInputElement>(null);
   /** ID of the assistant message currently being streamed into */
   const assistantIdRef = useRef<string>("");
   /** Current threadId without needing a dep in callbacks */
@@ -603,20 +606,95 @@ export default function ChatInterface() {
   );
 
   /* ─────────────────────────────────────────────────────────────
+     File attachment helpers
+  ───────────────────────────────────────────────────────────── */
+  const TEXT_EXTS = new Set([
+    "txt","md","py","js","ts","tsx","jsx","json","csv","html","htm","css","scss",
+    "sh","bash","yaml","yml","toml","xml","sql","rs","go","java","cpp","c","rb","php",
+    "r","scala","kt","swift","vue","svelte","astro","env","conf","cfg","ini","log",
+  ]);
+
+  const handleChatFileSelect = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const files = Array.from(e.target.files ?? []);
+    if (!files.length) return;
+    const next = await Promise.all(
+      files.map(async (f) => {
+        const ext = f.name.split(".").pop()?.toLowerCase() ?? "";
+        const isText = f.type.startsWith("text/") || TEXT_EXTS.has(ext);
+        if (isText) {
+          const content = await f.text();
+          return { name: f.name, content, binary: false, file: f };
+        }
+        return { name: f.name, content: "", binary: true, file: f };
+      })
+    );
+    setAttachedFiles((prev) => [...prev, ...next]);
+    e.target.value = "";
+  };
+
+  const handleSandboxUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const files = Array.from(e.target.files ?? []);
+    if (!files.length) return;
+    const formData = new FormData();
+    files.forEach((f) => formData.append("files", f));
+    try {
+      await fetch(`${BACKEND_URL}/workspace/upload`, { method: "POST", body: formData });
+      const res = await fetch(`${BACKEND_URL}/workspace`);
+      const data = await res.json();
+      setSandboxFiles(data.files ?? []);
+      if (showArtifacts) setArtifactFiles(data.files ?? []);
+    } catch { /* ignore */ }
+    e.target.value = "";
+  };
+
+  /* ─────────────────────────────────────────────────────────────
      handleSend — called by textarea / send button
   ───────────────────────────────────────────────────────────── */
-  const handleSend = () => {
+  const handleSend = async () => {
     const text = input.trim();
-    if (!text || hasInterrupt) return;
+    if (!text && attachedFiles.length === 0) return;
+    if (hasInterrupt) return;
+
     setInput("");
     if (textareaRef.current) textareaRef.current.style.height = "auto";
-    sendMessage(text);
+
+    const files = attachedFiles;
+    setAttachedFiles([]);
+
+    // Upload all attached files to workspace
+    if (files.length > 0) {
+      const formData = new FormData();
+      files.forEach((a) => formData.append("files", a.file));
+      try {
+        await fetch(`${BACKEND_URL}/workspace/upload`, { method: "POST", body: formData });
+      } catch { /* ignore upload errors — file content is still inlined below */ }
+    }
+
+    // Build message with inlined text file content
+    let messageText = text;
+    if (files.length > 0) {
+      const fileSection = files
+        .map((a) => {
+          if (!a.binary && a.content) {
+            const ext = a.name.split(".").pop()?.toLowerCase() ?? "";
+            const lang = EXT_TO_LANG[ext] ?? "";
+            return `\n\n📎 **${a.name}**:\n\`\`\`${lang}\n${a.content}\n\`\`\``;
+          }
+          return `\n\n📎 **${a.name}** (binary file — uploaded to workspace)`;
+        })
+        .join("");
+      messageText = text
+        ? text + fileSection
+        : `I'm sharing ${files.length} file${files.length > 1 ? "s" : ""} with you:` + fileSection;
+    }
+
+    sendMessage(messageText);
   };
 
   const handleKeyDown = (e: React.KeyboardEvent<HTMLTextAreaElement>) => {
     if (e.key === "Enter" && !e.shiftKey) {
       e.preventDefault();
-      handleSend();
+      void handleSend();
     }
   };
 
@@ -1056,6 +1134,23 @@ export default function ChatInterface() {
               </span>
               <div className="flex items-center gap-2">
                 <button
+                  onClick={() => sandboxUploadRef.current?.click()}
+                  title="Upload files to sandbox"
+                  className="text-[11px] px-2 py-0.5 rounded transition-colors"
+                  style={{ color: "var(--teal)", border: "1px solid rgba(59,157,173,0.35)", fontFamily: "var(--font-display)" }}
+                  onMouseEnter={e => { (e.currentTarget as HTMLElement).style.background = "var(--teal-dim)"; }}
+                  onMouseLeave={e => { (e.currentTarget as HTMLElement).style.background = "transparent"; }}
+                >
+                  Upload
+                </button>
+                <input
+                  ref={sandboxUploadRef}
+                  type="file"
+                  multiple
+                  className="hidden"
+                  onChange={handleSandboxUpload}
+                />
+                <button
                   onClick={async () => {
                     try {
                       const res = await fetch(`${BACKEND_URL}/workspace`);
@@ -1419,7 +1514,7 @@ export default function ChatInterface() {
               )}
 
               <div
-                className="flex items-end gap-2 rounded-2xl px-4 py-2.5 transition-all"
+                className="rounded-2xl transition-all"
                 style={{
                   background: "var(--surface-elevated)",
                   border: hasInterrupt
@@ -1428,8 +1523,55 @@ export default function ChatInterface() {
                   boxShadow: "0 0 0 0 transparent",
                   opacity: hasInterrupt ? 0.65 : 1,
                 }}
-                onFocus={() => {}}
               >
+                {/* Attached file chips */}
+                {attachedFiles.length > 0 && (
+                  <div className="flex flex-wrap gap-1.5 px-4 pt-2.5 pb-1">
+                    {attachedFiles.map((f, i) => (
+                      <div
+                        key={i}
+                        className="flex items-center gap-1 px-2 py-0.5 rounded-full text-xs"
+                        style={{
+                          background: "var(--surface-hover)",
+                          border: "1px solid var(--border-bright)",
+                          color: "var(--text-secondary)",
+                        }}
+                      >
+                        <span style={{ fontFamily: "var(--font-mono)" }}>{f.name}</span>
+                        <button
+                          onClick={() => setAttachedFiles((prev) => prev.filter((_, j) => j !== i))}
+                          style={{ color: "var(--text-muted)", lineHeight: 1 }}
+                          onMouseEnter={e => (e.currentTarget.style.color = "var(--red)")}
+                          onMouseLeave={e => (e.currentTarget.style.color = "var(--text-muted)")}
+                        >
+                          ✕
+                        </button>
+                      </div>
+                    ))}
+                  </div>
+                )}
+                <div className="flex items-end gap-2 px-4 py-2.5" onFocus={() => {}}>
+                {/* Paperclip / attach button */}
+                <button
+                  onClick={() => chatFileInputRef.current?.click()}
+                  disabled={hasInterrupt}
+                  title="Attach files"
+                  className="flex-shrink-0 w-7 h-7 flex items-center justify-center rounded-lg transition-colors mb-0.5"
+                  style={{ color: "var(--text-muted)" }}
+                  onMouseEnter={e => { if (!hasInterrupt) (e.currentTarget as HTMLElement).style.color = "var(--text)"; }}
+                  onMouseLeave={e => { (e.currentTarget as HTMLElement).style.color = "var(--text-muted)"; }}
+                >
+                  <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
+                    <path strokeLinecap="round" strokeLinejoin="round" d="M15.172 7l-6.586 6.586a2 2 0 102.828 2.828l6.414-6.586a4 4 0 00-5.656-5.656l-6.415 6.585a6 6 0 108.486 8.486L20.5 13" />
+                  </svg>
+                </button>
+                <input
+                  ref={chatFileInputRef}
+                  type="file"
+                  multiple
+                  className="hidden"
+                  onChange={handleChatFileSelect}
+                />
                 <textarea
                   ref={textareaRef}
                   value={input}
@@ -1450,14 +1592,14 @@ export default function ChatInterface() {
                     fontSize: "15px",
                   }}
                   onFocus={e => {
-                    const parent = e.currentTarget.parentElement;
+                    const parent = e.currentTarget.parentElement?.parentElement;
                     if (parent) {
                       parent.style.borderColor = "rgba(232,151,58,0.5)";
                       parent.style.boxShadow = "0 0 0 3px rgba(232,151,58,0.06)";
                     }
                   }}
                   onBlur={e => {
-                    const parent = e.currentTarget.parentElement;
+                    const parent = e.currentTarget.parentElement?.parentElement;
                     if (parent) {
                       parent.style.borderColor = "var(--border-bright)";
                       parent.style.boxShadow = "0 0 0 0 transparent";
@@ -1465,21 +1607,21 @@ export default function ChatInterface() {
                   }}
                 />
                 <button
-                  onClick={handleSend}
-                  disabled={!input.trim() || hasInterrupt}
+                  onClick={() => void handleSend()}
+                  disabled={(!input.trim() && attachedFiles.length === 0) || hasInterrupt}
                   className="flex-shrink-0 w-8 h-8 rounded-xl flex items-center justify-center transition-all mb-0.5"
                   style={{
-                    background: !input.trim() || hasInterrupt ? "var(--border-bright)" : "var(--accent)",
-                    cursor: !input.trim() || hasInterrupt ? "not-allowed" : "pointer",
+                    background: (!input.trim() && attachedFiles.length === 0) || hasInterrupt ? "var(--border-bright)" : "var(--accent)",
+                    cursor: (!input.trim() && attachedFiles.length === 0) || hasInterrupt ? "not-allowed" : "pointer",
                   }}
                   aria-label="Send"
                   onMouseEnter={e => {
-                    if (input.trim() && !hasInterrupt) {
+                    if ((input.trim() || attachedFiles.length > 0) && !hasInterrupt) {
                       (e.currentTarget as HTMLElement).style.background = "var(--accent-bright)";
                     }
                   }}
                   onMouseLeave={e => {
-                    if (input.trim() && !hasInterrupt) {
+                    if ((input.trim() || attachedFiles.length > 0) && !hasInterrupt) {
                       (e.currentTarget as HTMLElement).style.background = "var(--accent)";
                     }
                   }}
@@ -1496,7 +1638,7 @@ export default function ChatInterface() {
                   ) : (
                     <svg
                       className="w-4 h-4"
-                      style={{ color: !input.trim() || hasInterrupt ? "var(--text-muted)" : "#07080B" }}
+                      style={{ color: (!input.trim() && attachedFiles.length === 0) || hasInterrupt ? "var(--text-muted)" : "#07080B" }}
                       fill="none"
                       viewBox="0 0 24 24"
                       stroke="currentColor"
@@ -1506,7 +1648,8 @@ export default function ChatInterface() {
                     </svg>
                   )}
                 </button>
-              </div>
+                </div>{/* end inner flex row */}
+              </div>{/* end input wrapper */}
 
               {threadId && (
                 <p
@@ -1733,7 +1876,7 @@ export default function ChatInterface() {
                 )}
               </div>
               <div className="flex items-center gap-2 shrink-0 ml-4">
-                {isFile && !isImage && !isPdf && (
+                {isFile && (
                   <a href={fileUrl} download={fileModal!.name} className="btn-ghost">Download</a>
                 )}
                 {canEdit && !isEditing && (
