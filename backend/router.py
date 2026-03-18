@@ -11,7 +11,6 @@ from typing import Annotated, Any, AsyncGenerator
 from fastapi import APIRouter, Depends, File, HTTPException, Query, Request, UploadFile
 from fastapi.responses import Response
 
-from agent import sync_memory_from_sandbox, sync_memory_to_sandbox
 from schemas import (
     ChatRequest,
     HealthResponse,
@@ -77,7 +76,6 @@ async def chat(body: ChatRequest, agent: AgentDep) -> None:
         config["configurable"]["checkpoint_id"] = body.checkpoint_id
 
     async def _stream() -> AsyncGenerator[str, None]:
-        await sync_memory_to_sandbox()
         yield f"data: {json.dumps({'type': 'thread_id', 'thread_id': thread_id})}\n\n"
         async for chunk in stream_agent_events(
             agent,
@@ -90,7 +88,6 @@ async def chat(body: ChatRequest, agent: AgentDep) -> None:
             config,
         ):
             yield chunk
-        await sync_memory_from_sandbox()
 
     return sse_response(_stream())
 
@@ -110,11 +107,9 @@ async def resume(body: ResumeRequest, agent: AgentDep) -> None:
     command = Command(resume=body.decision)
 
     async def _stream() -> AsyncGenerator[str, None]:
-        await sync_memory_to_sandbox()
         yield f"data: {json.dumps({'type': 'thread_id', 'thread_id': body.thread_id})}\n\n"
         async for chunk in stream_agent_events(agent, command, config):
             yield chunk
-        await sync_memory_from_sandbox()
 
     return sse_response(_stream())
 
@@ -134,11 +129,9 @@ async def time_travel(body: TimeTravelRequest, agent: AgentDep) -> None:
     }
 
     async def _stream() -> AsyncGenerator[str, None]:
-        await sync_memory_to_sandbox()
         yield f"data: {json.dumps({'type': 'thread_id', 'thread_id': body.thread_id})}\n\n"
         async for chunk in stream_agent_events(agent, None, config):
             yield chunk
-        await sync_memory_from_sandbox()
 
     return sse_response(_stream())
 
@@ -219,6 +212,44 @@ async def list_workspace_files(request: Request) -> dict:
             parts = rel.parts
             if _is_excluded(parts):
                 continue
+            files.append({"path": rel.as_posix(), "name": path.name})
+    return {"files": files}
+
+
+@router.get("/workspace/config")
+async def list_config_files(request: Request) -> dict:
+    """List all files in the agent's core/ config directory."""
+    using_sandbox: bool = getattr(request.app.state, "using_sandbox", False)
+    sandbox_home: str | None = getattr(request.app.state, "sandbox_home", None)
+    backend = getattr(request.app.state, "backend", None)
+
+    if using_sandbox and backend is not None and sandbox_home:
+        try:
+            file_infos = await asyncio.to_thread(
+                backend.glob_info, "core/**/*", sandbox_home
+            )
+        except Exception:
+            return {"files": []}
+        files = []
+        for fi in file_infos:
+            if fi.get("is_dir"):
+                continue
+            full_path: str = fi["path"]
+            rel = full_path.removeprefix(sandbox_home).lstrip("/")
+            if not rel:
+                continue
+            parts = PurePosixPath(rel).parts
+            files.append({"path": rel, "name": parts[-1]})
+        return {"files": sorted(files, key=lambda f: f["path"])}
+
+    # --- Local filesystem ---
+    config_dir = WORKSPACE / "core"
+    files = []
+    if config_dir.exists():
+        for path in sorted(config_dir.rglob("*")):
+            if not path.is_file():
+                continue
+            rel = path.relative_to(WORKSPACE)
             files.append({"path": rel.as_posix(), "name": path.name})
     return {"files": files}
 

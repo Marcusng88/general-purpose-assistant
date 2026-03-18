@@ -91,9 +91,8 @@ export default function ChatInterface() {
   const [hasInterrupt, setHasInterrupt] = useState(false);
   const [threadHistory, setThreadHistory] = useState<HistoryEntry[]>([]);
   const [showHistory, setShowHistory] = useState(false);
-  const [showArtifacts, setShowArtifacts] = useState(false);
-  const [artifactFiles, setArtifactFiles] = useState<{ path: string; name: string }[]>([]);
-  const [artifactModal, setArtifactModal] = useState<{ path: string; name: string; content: string } | null>(null);
+  const [showAgentConfig, setShowAgentConfig] = useState(false);
+  const [configFiles, setConfigFiles] = useState<{ path: string; name: string }[]>([]);
   // Message queue — messages sent while a stream is in progress
   const [queuedCount, setQueuedCount] = useState(0);
   const [showSandbox, setShowSandbox] = useState(false);
@@ -130,16 +129,19 @@ export default function ChatInterface() {
   /* ── refresh workspace file lists when a stream finishes and any sidebar is open ── */
   useEffect(() => {
     if (isStreaming) return;
-    if (!showArtifacts && !showSandbox) return;
-    fetch(`${BACKEND_URL}/workspace`)
-      .then((r) => r.json())
-      .then((d) => {
-        const files = d.files ?? [];
-        if (showArtifacts) setArtifactFiles(files);
-        if (showSandbox) setSandboxFiles(files);
-      })
-      .catch(() => {});
-  }, [isStreaming, showArtifacts, showSandbox]);
+    if (showSandbox) {
+      fetch(`${BACKEND_URL}/workspace`)
+        .then((r) => r.json())
+        .then((d) => setSandboxFiles(d.files ?? []))
+        .catch(() => {});
+    }
+    if (showAgentConfig) {
+      fetch(`${BACKEND_URL}/workspace/config`)
+        .then((r) => r.json())
+        .then((d) => setConfigFiles(d.files ?? []))
+        .catch(() => {});
+    }
+  }, [isStreaming, showSandbox, showAgentConfig]);
 
   /* ── auto-scroll on new content ── */
   useEffect(() => {
@@ -634,13 +636,9 @@ export default function ChatInterface() {
 
   const handleSandboxPull = async () => {
     try {
-      const syncRes = await fetch(`${BACKEND_URL}/workspace/sync`, { method: "POST" });
-      const report = await syncRes.json();
-      console.log("[sandbox pull]", report);
       const res = await fetch(`${BACKEND_URL}/workspace`);
       const data = await res.json();
       setSandboxFiles(data.files ?? []);
-      if (showArtifacts) setArtifactFiles(data.files ?? []);
     } catch { /* ignore */ }
   };
 
@@ -654,7 +652,6 @@ export default function ChatInterface() {
       const res = await fetch(`${BACKEND_URL}/workspace`);
       const data = await res.json();
       setSandboxFiles(data.files ?? []);
-      if (showArtifacts) setArtifactFiles(data.files ?? []);
     } catch { /* ignore */ }
     e.target.value = "";
   };
@@ -870,43 +867,20 @@ export default function ChatInterface() {
       });
   };
 
-  /* ── Artifacts ── */
-  const loadArtifacts = async () => {
-    if (showArtifacts) {
-      setShowArtifacts(false);
+  /* ── Agent Config ── */
+  const loadAgentConfig = async () => {
+    if (showAgentConfig) {
+      setShowAgentConfig(false);
       return;
     }
     try {
-      const res = await fetch(`${BACKEND_URL}/workspace`);
+      const res = await fetch(`${BACKEND_URL}/workspace/config`);
       const data = await res.json();
-      setArtifactFiles(data.files ?? []);
+      setConfigFiles(data.files ?? []);
     } catch {
-      setArtifactFiles([]);
+      setConfigFiles([]);
     }
-    setShowArtifacts(true);
-  };
-
-  const deleteArtifact = async (e: React.MouseEvent, file: { path: string; name: string }) => {
-    e.stopPropagation();
-    await fetch(`${BACKEND_URL}/workspace/content?path=${encodeURIComponent(file.path)}`, { method: "DELETE" });
-    setArtifactFiles((prev) => prev.filter((f) => f.path !== file.path));
-    if (artifactModal?.path === file.path) setArtifactModal(null);
-  };
-
-  const openArtifactModal = async (file: { path: string; name: string }) => {
-    const ext = file.name.split(".").pop()?.toLowerCase() ?? "";
-    const isMedia = ["png", "jpg", "jpeg", "gif", "webp", "bmp", "ico", "pdf"].includes(ext);
-    if (isMedia) {
-      setArtifactModal({ ...file, content: "" });
-      return;
-    }
-    try {
-      const res = await fetch(`${BACKEND_URL}/workspace/content?path=${encodeURIComponent(file.path)}`);
-      const text = await res.text();
-      setArtifactModal({ ...file, content: text });
-    } catch {
-      setArtifactModal({ ...file, content: "Failed to load file." });
-    }
+    setShowAgentConfig(true);
   };
 
   /* ── Sandbox ── */
@@ -946,9 +920,7 @@ export default function ChatInterface() {
     e.stopPropagation();
     await fetch(`${BACKEND_URL}/workspace/content?path=${encodeURIComponent(file.path)}`, { method: "DELETE" });
     setSandboxFiles((prev) => prev.filter((f) => f.path !== file.path));
-    setArtifactFiles((prev) => prev.filter((f) => f.path !== file.path));
     if (sandboxModal?.kind === "file" && sandboxModal.path === file.path) setSandboxModal(null);
-    if (artifactModal?.path === file.path) setArtifactModal(null);
   };
 
   const saveEditedFile = async () => {
@@ -1008,11 +980,12 @@ export default function ChatInterface() {
         </div>
         <div className="flex items-center gap-1.5">
           <button
-            onClick={loadArtifacts}
-            title="View workspace artifacts"
-            className={`btn-ghost ${showArtifacts ? "active" : ""}`}
+            onClick={loadAgentConfig}
+            title="View and edit agent config files"
+            className="btn-ghost"
+            style={showAgentConfig ? { color: "var(--teal)", borderColor: "rgba(59,157,173,0.4)", background: "var(--teal-dim)" } : {}}
           >
-            Artifacts
+            Agent Config
           </button>
           <button
             onClick={loadSandbox}
@@ -1042,8 +1015,8 @@ export default function ChatInterface() {
 
       {/* ── Body ── */}
       <div className="flex flex-1 overflow-hidden">
-        {/* ── Artifacts panel ── */}
-        {showArtifacts && (
+        {/* ── Agent Config panel ── */}
+        {showAgentConfig && (
           <aside
             className="w-60 shrink-0 flex flex-col animate-fade-in"
             style={{ borderRight: "1px solid var(--border)", background: "var(--surface)" }}
@@ -1056,10 +1029,10 @@ export default function ChatInterface() {
                 className="text-[13px] font-bold uppercase tracking-widest"
                 style={{ color: "var(--text-muted)", fontFamily: "var(--font-display)" }}
               >
-                Artifacts
+                Agent Config
               </span>
               <button
-                onClick={() => setShowArtifacts(false)}
+                onClick={() => setShowAgentConfig(false)}
                 className="text-sm leading-none transition-colors w-5 h-5 flex items-center justify-center rounded"
                 style={{ color: "var(--text-muted)" }}
                 onMouseEnter={e => (e.currentTarget.style.color = "var(--text)")}
@@ -1069,60 +1042,36 @@ export default function ChatInterface() {
               </button>
             </div>
             <div className="flex-1 overflow-y-auto py-1">
-              {artifactFiles.length === 0 ? (
-                <p className="text-xs px-4 py-3" style={{ color: "var(--text-muted)" }}>No artifacts found.</p>
+              {configFiles.length === 0 ? (
+                <p className="text-xs px-4 py-3" style={{ color: "var(--text-muted)" }}>No config files found.</p>
               ) : (
-                artifactFiles.map((file) => {
-                  const ext = file.name.split(".").pop()?.toLowerCase() ?? "";
-                  const icon =
-                    ext === "svg" || ["png","jpg","jpeg","gif","webp","bmp","ico"].includes(ext) ? "🖼"
-                    : ext === "html" || ext === "htm" ? "🌐"
-                    : ext === "pdf" ? "📄"
-                    : ext === "json" ? "{ }"
-                    : ext === "csv" ? "📊"
-                    : ["py","js","ts","tsx","jsx","sh","bash","css","scss"].includes(ext) ? "💻"
-                    : ext === "md" ? "📝"
-                    : "📄";
-                  return (
-                    <div
-                      key={file.path}
-                      className="flex items-center px-4 py-2.5 transition-colors cursor-pointer group"
-                      style={{ borderBottom: "1px solid var(--border)" }}
-                      onClick={() => openArtifactModal(file)}
-                      onMouseEnter={e => (e.currentTarget.style.background = "var(--surface-hover)")}
-                      onMouseLeave={e => (e.currentTarget.style.background = "transparent")}
-                    >
-                      <span className="text-sm shrink-0 mr-2">{icon}</span>
-                      <div className="min-w-0 flex-1">
-                        <div
-                          className="text-xs font-medium truncate transition-colors"
-                          style={{ color: "var(--text-secondary)", fontFamily: "var(--font-body)" }}
-                        >
-                          {file.name}
-                        </div>
-                        <div
-                          className="text-[12px] mt-0.5 uppercase tracking-widest"
-                          style={{ color: "var(--text-muted)", fontFamily: "var(--font-display)" }}
-                        >
-                          {ext || "file"}
-                        </div>
+                configFiles.map((file) => (
+                  <div
+                    key={file.path}
+                    className="flex items-center px-4 py-2.5 transition-colors cursor-pointer"
+                    style={{ borderBottom: "1px solid var(--border)" }}
+                    onClick={() => openSandboxFile(file)}
+                    onMouseEnter={e => (e.currentTarget.style.background = "var(--surface-hover)")}
+                    onMouseLeave={e => (e.currentTarget.style.background = "transparent")}
+                  >
+                    <span className="text-sm shrink-0 mr-2">📝</span>
+                    <div className="min-w-0 flex-1">
+                      <div
+                        className="text-xs font-medium truncate"
+                        style={{ color: "var(--text-secondary)", fontFamily: "var(--font-body)" }}
+                      >
+                        {file.name}
                       </div>
-                      <div className="flex items-center gap-1.5 ml-2 shrink-0">
-                        <span className="text-xs" style={{ color: "var(--text-muted)" }}>↗</span>
-                        <button
-                          onClick={(e) => deleteArtifact(e, file)}
-                          title="Delete artifact"
-                          className="opacity-0 group-hover:opacity-100 transition-all text-xs w-5 h-5 flex items-center justify-center rounded"
-                          style={{ color: "var(--text-muted)" }}
-                          onMouseEnter={e => (e.currentTarget.style.color = "var(--red)")}
-                          onMouseLeave={e => (e.currentTarget.style.color = "var(--text-muted)")}
-                        >
-                          ✕
-                        </button>
+                      <div
+                        className="text-[12px] mt-0.5 uppercase tracking-widest"
+                        style={{ color: "var(--text-muted)", fontFamily: "var(--font-display)" }}
+                      >
+                        {file.path.split("/").slice(0, -1).join("/")}
                       </div>
                     </div>
-                  );
-                })
+                    <span className="text-xs ml-2 shrink-0" style={{ color: "var(--text-muted)" }}>↗</span>
+                  </div>
+                ))
               )}
             </div>
           </aside>
@@ -1686,145 +1635,6 @@ export default function ChatInterface() {
         </div>
       </div>
     </div>
-
-    {/* ── Artifact modal ── */}
-    {artifactModal && (() => {
-      const ext = artifactModal.name.split(".").pop()?.toLowerCase() ?? "";
-      const fileUrl = `${BACKEND_URL}/workspace/content?path=${encodeURIComponent(artifactModal.path)}`;
-      const isImage = ["png","jpg","jpeg","gif","webp","bmp","ico"].includes(ext);
-      const isPdf = ext === "pdf";
-      const isSvg = ext === "svg";
-      const isHtml = ext === "html" || ext === "htm";
-      const isJson = ext === "json";
-
-      let formattedContent = artifactModal.content;
-      if (isJson) {
-        try { formattedContent = JSON.stringify(JSON.parse(artifactModal.content), null, 2); } catch { /* leave as-is */ }
-      }
-
-      return (
-        <div
-          className="fixed inset-0 z-50 flex items-center justify-center backdrop-blur-sm"
-          style={{ background: "rgba(7,8,11,0.88)" }}
-          onClick={(e) => { if (e.target === e.currentTarget) setArtifactModal(null); }}
-        >
-          <div
-            className="relative flex flex-col rounded-2xl shadow-2xl w-[92vw] h-[88vh] max-w-6xl overflow-hidden animate-fade-up"
-            style={{ background: "var(--surface)", border: "1px solid var(--border-bright)" }}
-          >
-            <div
-              className="flex items-center justify-between px-5 py-3 shrink-0"
-              style={{ borderBottom: "1px solid var(--border)" }}
-            >
-              <div className="flex items-center gap-3 min-w-0">
-                <span
-                  className="text-sm font-semibold truncate"
-                  style={{ color: "var(--text)", fontFamily: "var(--font-display)" }}
-                >
-                  {artifactModal.name}
-                </span>
-                <span
-                  className="text-[12px] uppercase tracking-widest px-2 py-0.5 rounded-full shrink-0"
-                  style={{
-                    color: "var(--text-muted)",
-                    border: "1px solid var(--border-bright)",
-                    fontFamily: "var(--font-display)",
-                  }}
-                >
-                  {ext || "file"}
-                </span>
-              </div>
-              <div className="flex items-center gap-2 shrink-0 ml-4">
-                <a
-                  href={fileUrl}
-                  download={artifactModal.name}
-                  className="btn-ghost"
-                >
-                  Download
-                </a>
-                <button
-                  onClick={(e) => deleteArtifact(e, { path: artifactModal.path, name: artifactModal.name })}
-                  className="btn-ghost"
-                  style={{ color: "var(--text-muted)" }}
-                  onMouseEnter={e => {
-                    (e.currentTarget as HTMLElement).style.color = "var(--red)";
-                    (e.currentTarget as HTMLElement).style.borderColor = "rgba(192,90,72,0.4)";
-                  }}
-                  onMouseLeave={e => {
-                    (e.currentTarget as HTMLElement).style.color = "var(--text-muted)";
-                    (e.currentTarget as HTMLElement).style.borderColor = "var(--border)";
-                  }}
-                >
-                  Delete
-                </button>
-                <button
-                  onClick={() => setArtifactModal(null)}
-                  className="text-lg leading-none transition-colors w-8 h-8 flex items-center justify-center rounded-lg"
-                  style={{ color: "var(--text-muted)" }}
-                  onMouseEnter={e => {
-                    (e.currentTarget as HTMLElement).style.color = "var(--text)";
-                    (e.currentTarget as HTMLElement).style.background = "var(--surface-hover)";
-                  }}
-                  onMouseLeave={e => {
-                    (e.currentTarget as HTMLElement).style.color = "var(--text-muted)";
-                    (e.currentTarget as HTMLElement).style.background = "transparent";
-                  }}
-                >
-                  ✕
-                </button>
-              </div>
-            </div>
-
-            <div className="flex-1 overflow-hidden">
-              {isImage ? (
-                <div
-                  className="w-full h-full flex items-center justify-center p-8 overflow-auto"
-                  style={{ background: "var(--bg)" }}
-                >
-                  {/* eslint-disable-next-line @next/next/no-img-element */}
-                  <img src={fileUrl} alt={artifactModal.name} className="max-w-full max-h-full object-contain rounded-lg" />
-                </div>
-              ) : isPdf ? (
-                <iframe src={fileUrl} className="w-full h-full border-0" title={artifactModal.name} />
-              ) : isSvg ? (
-                <div
-                  className="w-full h-full flex items-center justify-center p-8 overflow-auto"
-                  style={{ background: "var(--bg)" }}
-                  dangerouslySetInnerHTML={{ __html: artifactModal.content }}
-                />
-              ) : isHtml ? (
-                <iframe
-                  srcDoc={artifactModal.content}
-                  sandbox="allow-scripts allow-forms allow-pointer-lock"
-                  className="w-full h-full border-0"
-                  title={artifactModal.name}
-                />
-              ) : (
-                <div className="w-full h-full overflow-auto" style={{ background: "#272822" }}>
-                  <SyntaxHighlighter
-                    language={EXT_TO_LANG[ext] ?? "text"}
-                    style={okaidia}
-                    customStyle={{
-                      margin: 0,
-                      borderRadius: 0,
-                      border: "none",
-                      minHeight: "100%",
-                      fontSize: "0.8125rem",
-                      lineHeight: "1.65",
-                      padding: "1.25rem 1.5rem",
-                    }}
-                    codeTagProps={{ style: { fontFamily: "var(--font-mono)" } }}
-                    wrapLongLines={false}
-                  >
-                    {formattedContent}
-                  </SyntaxHighlighter>
-                </div>
-              )}
-            </div>
-          </div>
-        </div>
-      );
-    })()}
 
     {/* ── Sandbox modal ── */}
     {sandboxModal && (() => {

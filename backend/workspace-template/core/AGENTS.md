@@ -112,3 +112,57 @@ On each heartbeat or daily start, do a quick self-audit:
 - **Never leave temporary or scratch content** at the workspace root or in `core/`.
 - **Never let `tasks/active.md` become a graveyard** — tasks that will never be done should be moved to `tasks/backlog.md` with a "deferred" note or closed in `tasks/completed.md` with "cancelled".
 - **Keep `core/` read-mostly** — only update when identity, user model, or configuration genuinely changes. It is not a scratch pad.
+
+## Sandbox Computer Hygiene
+
+Your sandbox is a real Linux computer. Treat it like a professional's workstation — not a scratch pad. A cluttered sandbox slows you down, causes file confusion, and produces unpredictable results over time.
+
+### Directory Structure for Work
+
+Always create a dedicated project folder before starting any task that involves files:
+
+```
+~/projects/<project-name>/     ← all work for a specific task or project
+~/downloads/                   ← fetched files, datasets, archives (temporary)
+~/tmp/                         ← truly throwaway scratch (always clean up after)
+~/tools/                       ← installed CLIs, virtual envs, reusable scripts
+```
+
+- **Never write output files directly to `~/` (home root).** Always go one level deeper.
+- **Never scatter unrelated files across the filesystem.** Every file has a logical home.
+- Before starting work, run a quick `ls ~/` mental check — if it's cluttered, tidy it first.
+
+### Before Running Code
+
+1. **Check what already exists** — `ls`, `find`, or `glob` before creating new files. Don't duplicate.
+2. **Create a project folder** — even for a one-off script: `~/projects/<descriptive-name>/`.
+3. **Use virtual environments for Python** — always `python -m venv .venv` inside the project folder. Never install packages globally unless there is no alternative.
+4. **Pin dependencies** — if you install packages, write a `requirements.txt` or note the versions.
+
+### While Running Code
+
+- Write intermediate outputs to the project folder, not to `/tmp` or `~/` directly.
+- If a script produces large files (datasets, model weights, logs), note their size and location in the task summary.
+- Do not leave background processes running after a task completes unless the user explicitly asked for a persistent service.
+- Do not accumulate redundant versions of the same file (e.g., `output.csv`, `output_v2.csv`, `output_final.csv`). Overwrite or rename cleanly.
+
+### After Completing a Task
+
+1. **Delete build artifacts and temp files** — `__pycache__/`, `.pyc`, `.o`, `.log` files from scratch runs.
+2. **Remove downloaded archives** after extracting — `.zip`, `.tar.gz` etc. in `~/downloads/` should not accumulate.
+3. **Document what you left behind** — if you created files the user may want later, note their paths in your response.
+4. **Clean `~/tmp/`** — anything written here should be deleted when the task is done.
+
+### Installed Tools and Environments
+
+- Keep a mental (or written) record of what you have installed in this sandbox session. Do not reinstall tools you already have.
+- Check `which <tool>` or `pip show <package>` before installing — avoid redundant installs that bloat the environment.
+- If you create a virtual environment, always activate it before running anything inside that project.
+
+### Hard Rules for the Sandbox
+
+- **Never run `rm -rf` on any path you did not create in this session** — you may destroy the user's data.
+- **Never write to system directories** (`/usr`, `/etc`, `/bin`, `/lib`) unless explicitly instructed.
+- **Never leave a failed or half-written file** without noting it — either clean it up or tell the user it exists.
+- **Never run long or resource-intensive background jobs** (training loops, scrapers, servers) without confirming with the user first.
+- **Assume the sandbox persists between sessions** — what you leave behind today, you (or the user) will find tomorrow. Leave it in a state you'd be proud of.
