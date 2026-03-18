@@ -1,58 +1,38 @@
-from pathlib import Path
+"""Subagent definitions.
+
+The main agent delegates any self-contained task to `agent` —
+a generic subagent with the same capabilities (web search, code execution).
+Multiple instances can be invoked in parallel for independent subtasks.
+"""
 
 from config import get_settings
+from sandbox import SKILLS_DIR, USING_SANDBOX
 from tools import web_search
 
-SKILLS_DIR = str(Path(__file__).parent / "skills")
-
-# code_agent gets `execute` from the Daytona sandbox backend automatically.
-# Only add run_code as a fallback tool when no sandbox is configured.
 _settings = get_settings()
-if _settings.daytona_api_key:
-    _code_tools = []
+
+if USING_SANDBOX:
+    _tools = [web_search]
 else:
-    from tools import run_code
-    _code_tools = [run_code]
+    from tools import run_code, run_script
+    _tools = [web_search, run_code, run_script]
 
-research_agent = {
-    "name": "research_agent",
-    "description": "Search the web, gather information, and synthesize findings from multiple sources",
-    "system_prompt": (
-        "You are a research specialist. Search thoroughly, cross-reference sources, "
-        "and return concise, accurate summaries with sources cited."
+agent = {
+    "name": "agent",
+    "description": (
+        "A general-purpose sub-agent with the same capabilities as the main agent. "
+        "Delegate any self-contained task to it: research, coding, writing, analysis, etc. "
+        "Pass the full task description as input. "
+        "Invoke multiple instances in parallel for independent subtasks."
     ),
-    "tools": [web_search],
+    "system_prompt": (
+        "You are a capable general-purpose assistant. "
+        "Complete the task you are given fully and return the result. "
+        "Go straight to the result — do not narrate your process."
+    ),
+    "tools": _tools,
     "skills": [SKILLS_DIR],
 }
 
-code_agent = {
-    "name": "code_agent",
-    "description": "Write, execute, debug, and explain code",
-    "system_prompt": (
-        "You are a coding specialist. Write clean, working code. "
-        "Always run it to verify before returning. "
-        "Return the final code with a brief explanation."
-    ),
-    "tools": _code_tools,
-    "skills": [SKILLS_DIR],
-}
-
-writing_agent = {
-    "name": "writing_agent",
-    "description": "Draft, edit, structure, and format written content (text only — do NOT use for SVG/HTML artifacts)",
-    "system_prompt": (
-        "You are a writing specialist. Produce clear, concise, well-structured content "
-        "tailored to the user's needs. Match tone and style to context. "
-        "You produce TEXT output only. You cannot render SVG or HTML artifacts — "
-        "if asked for a diagram or visual, return a clear text description instead."
-    ),
-    "tools": [],
-    "skills": [SKILLS_DIR],
-}
-
-# Derived from definitions — keeps streaming and api layers in sync automatically
-SUBAGENT_NAMES: set[str] = {
-    research_agent["name"],
-    code_agent["name"],
-    writing_agent["name"],
-}
+# Used by streaming.py to identify subagent tool events
+SUBAGENT_NAMES: set[str] = {agent["name"]}

@@ -632,6 +632,18 @@ export default function ChatInterface() {
     e.target.value = "";
   };
 
+  const handleSandboxPull = async () => {
+    try {
+      const syncRes = await fetch(`${BACKEND_URL}/workspace/sync`, { method: "POST" });
+      const report = await syncRes.json();
+      console.log("[sandbox pull]", report);
+      const res = await fetch(`${BACKEND_URL}/workspace`);
+      const data = await res.json();
+      setSandboxFiles(data.files ?? []);
+      if (showArtifacts) setArtifactFiles(data.files ?? []);
+    } catch { /* ignore */ }
+  };
+
   const handleSandboxUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const files = Array.from(e.target.files ?? []);
     if (!files.length) return;
@@ -1133,6 +1145,16 @@ export default function ChatInterface() {
                 Sandbox
               </span>
               <div className="flex items-center gap-2">
+                <button
+                  onClick={handleSandboxPull}
+                  title="Pull latest files from sandbox to local"
+                  className="text-[11px] px-2 py-0.5 rounded transition-colors"
+                  style={{ color: "var(--accent)", border: "1px solid rgba(232,151,58,0.35)", fontFamily: "var(--font-display)" }}
+                  onMouseEnter={e => { (e.currentTarget as HTMLElement).style.background = "var(--accent-dim)"; }}
+                  onMouseLeave={e => { (e.currentTarget as HTMLElement).style.background = "transparent"; }}
+                >
+                  Pull
+                </button>
                 <button
                   onClick={() => sandboxUploadRef.current?.click()}
                   title="Upload files to sandbox"

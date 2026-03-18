@@ -347,6 +347,17 @@ async def upload_workspace_files(
     return {"uploaded": uploaded}
 
 
+@router.post("/workspace/sync")
+async def sync_workspace_from_sandbox() -> dict:
+    """Manually pull the latest skills + memory files from the sandbox to local disk.
+
+    Returns a diagnostic report: sandbox mode, files found, files written, errors.
+    """
+    from agent import sync_memory_from_sandbox as _sync
+    report = await _sync()
+    return report
+
+
 @router.get("/health", response_model=HealthResponse)
 async def health() -> HealthResponse:
     return HealthResponse(status="ok")
