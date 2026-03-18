@@ -1,3 +1,4 @@
+import asyncio
 import base64
 from pathlib import Path
 
@@ -123,7 +124,7 @@ middleware = MemoryMiddleware(
 # ---------------------------------------------------------------------------
 
 model = ChatGoogleGenerativeAI(
-    model="gemini-3.1-flash-lite-preview",
+    model="gemini-3-flash-preview",
     google_api_key=settings.google_api_key,
     streaming=True,
 )
@@ -178,3 +179,51 @@ def build_agent(checkpointer):
         store=store,
         checkpointer=checkpointer,
     )
+
+
+# ---------------------------------------------------------------------------
+# Bidirectional memory-file sync helpers (AGENTS.md + SOUL.md)
+# ---------------------------------------------------------------------------
+
+_SYNC_FILENAMES = ["AGENTS.md", "SOUL.md"]
+
+
+async def sync_memory_from_sandbox() -> None:
+    """Pull AGENTS.md and SOUL.md from the sandbox → local workspace.
+
+    Called after each agent response so agent-initiated edits are reflected
+    on the local filesystem immediately.
+    """
+    if not _using_sandbox:
+        return
+    for filename in _SYNC_FILENAMES:
+        sandbox_path = f"{_home}/{filename}"
+        local_path = _LOCAL_WORKSPACE / filename
+        try:
+            results = await asyncio.to_thread(backend.download_files, [sandbox_path])
+            if results and results[0].content is not None:
+                content: bytes = results[0].content
+                if not local_path.exists() or local_path.read_bytes() != content:
+                    local_path.write_bytes(content)
+        except Exception:
+            pass
+
+
+async def sync_memory_to_sandbox() -> None:
+    """Push AGENTS.md and SOUL.md from local workspace → sandbox.
+
+    Called before each agent request so any user-made local edits (direct
+    file saves, IDE changes, etc.) are visible to the sandbox agent.
+    """
+    if not _using_sandbox:
+        return
+    files_to_upload = []
+    for filename in _SYNC_FILENAMES:
+        local_path = _LOCAL_WORKSPACE / filename
+        if local_path.exists():
+            files_to_upload.append((f"{_home}/{filename}", local_path.read_bytes()))
+    if files_to_upload:
+        try:
+            await asyncio.to_thread(backend.upload_files, files_to_upload)
+        except Exception:
+            pass

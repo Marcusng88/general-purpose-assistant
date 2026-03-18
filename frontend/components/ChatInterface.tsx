@@ -403,11 +403,12 @@ export default function ChatInterface() {
                   isStreaming: true,
                 };
                 setMessages((prev) =>
-                  prev.map((m) =>
-                    m.id === assistantId
-                      ? { ...m, artifacts: [...(m.artifacts ?? []), newArtifact] }
-                      : m
-                  )
+                  prev.map((m) => {
+                    if (m.id !== assistantId) return m;
+                    const existing = (m.artifacts ?? []).some((a) => a.id === data.artifact_id);
+                    if (existing) return m;
+                    return { ...m, artifacts: [...(m.artifacts ?? []), newArtifact] };
+                  })
                 );
               }
               break;
@@ -453,11 +454,15 @@ export default function ChatInterface() {
                   isStreaming: false,
                 };
                 setMessages((prev) =>
-                  prev.map((m) =>
-                    m.id === assistantId
-                      ? { ...m, artifacts: [...(m.artifacts ?? []), newArtifact] }
-                      : m
-                  )
+                  prev.map((m) => {
+                    if (m.id !== assistantId) return m;
+                    const existing = (m.artifacts ?? []).some((a) => a.id === data.artifact_id);
+                    if (existing) {
+                      // Update existing artifact instead of duplicating
+                      return { ...m, artifacts: (m.artifacts ?? []).map((a) => a.id === data.artifact_id ? newArtifact : a) };
+                    }
+                    return { ...m, artifacts: [...(m.artifacts ?? []), newArtifact] };
+                  })
                 );
               }
               break;

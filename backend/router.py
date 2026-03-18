@@ -10,6 +10,7 @@ from typing import Annotated, Any, AsyncGenerator
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from fastapi.responses import Response
 
+from agent import sync_memory_from_sandbox, sync_memory_to_sandbox
 from schemas import (
     ChatRequest,
     HealthResponse,
@@ -61,6 +62,7 @@ async def chat(body: ChatRequest, agent: AgentDep) -> None:
         config["configurable"]["checkpoint_id"] = body.checkpoint_id
 
     async def _stream() -> AsyncGenerator[str, None]:
+        await sync_memory_to_sandbox()
         yield f"data: {json.dumps({'type': 'thread_id', 'thread_id': thread_id})}\n\n"
         async for chunk in stream_agent_events(
             agent,
@@ -68,6 +70,7 @@ async def chat(body: ChatRequest, agent: AgentDep) -> None:
             config,
         ):
             yield chunk
+        await sync_memory_from_sandbox()
 
     return sse_response(_stream())
 
@@ -87,9 +90,11 @@ async def resume(body: ResumeRequest, agent: AgentDep) -> None:
     command = Command(resume=body.decision)
 
     async def _stream() -> AsyncGenerator[str, None]:
+        await sync_memory_to_sandbox()
         yield f"data: {json.dumps({'type': 'thread_id', 'thread_id': body.thread_id})}\n\n"
         async for chunk in stream_agent_events(agent, command, config):
             yield chunk
+        await sync_memory_from_sandbox()
 
     return sse_response(_stream())
 
@@ -109,9 +114,11 @@ async def time_travel(body: TimeTravelRequest, agent: AgentDep) -> None:
     }
 
     async def _stream() -> AsyncGenerator[str, None]:
+        await sync_memory_to_sandbox()
         yield f"data: {json.dumps({'type': 'thread_id', 'thread_id': body.thread_id})}\n\n"
         async for chunk in stream_agent_events(agent, None, config):
             yield chunk
+        await sync_memory_from_sandbox()
 
     return sse_response(_stream())
 
@@ -237,12 +244,19 @@ async def update_workspace_file(request: Request, path: str = Query(...)) -> dic
     sandbox_home: str | None = getattr(request.app.state, "sandbox_home", None)
     backend = getattr(request.app.state, "backend", None)
 
+    _MEMORY_FILENAMES = {"AGENTS.md", "SOUL.md"}
+
     if using_sandbox and backend is not None and sandbox_home:
         full_path = f"{sandbox_home}/{path}"
         try:
             await asyncio.to_thread(backend.upload_files, [(full_path, body)])
         except Exception as exc:
             raise HTTPException(status_code=500, detail=f"Sandbox upload failed: {exc}")
+        # Mirror AGENTS.md / SOUL.md edits to local workspace immediately
+        filename = path.split("/")[-1]
+        if filename in _MEMORY_FILENAMES:
+            local_path = WORKSPACE / filename
+            local_path.write_bytes(body)
         return {"saved": path}
 
     # --- Local filesystem ---
