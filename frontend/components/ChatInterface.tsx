@@ -1285,7 +1285,7 @@ export default function ChatInterface() {
                       fontFamily: "var(--font-display)",
                     }}
                   >
-                    Workspace Files
+                    PC Files
                   </div>
                   {sandboxFiles.map((file) => {
                     const ext = file.name.split(".").pop()?.toLowerCase() ?? "";
@@ -1338,7 +1338,7 @@ export default function ChatInterface() {
                 </>
               )}
               {chatArtifacts.length === 0 && sandboxFiles.length === 0 && (
-                <p className="text-xs px-4 py-3" style={{ color: "var(--text-muted)" }}>Sandbox is empty.</p>
+                <p className="text-xs px-4 py-3" style={{ color: "var(--text-muted)" }}>PC directory is empty.</p>
               )}
             </div>
           </aside>

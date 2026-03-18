@@ -211,19 +211,21 @@ async def get_thread_history(thread_id: str, agent: AgentDep) -> ThreadHistoryRe
 
 @router.get("/workspace")
 async def list_workspace_files(request: Request) -> dict:
-    """List all artifact files in the workspace, excluding skills/ and system files.
+    """List all files in the sandbox's PC directory (or local workspace in non-sandbox mode).
 
-    Reads from the Daytona sandbox when sandbox mode is active, otherwise local disk.
+    In sandbox mode, lists /home/daytona/PC (the user's personal workspace).
+    Paths are returned as absolute sandbox paths so content endpoints can resolve them directly.
     """
     using_sandbox: bool = getattr(request.app.state, "using_sandbox", False)
     sandbox_home: str | None = getattr(request.app.state, "sandbox_home", None)
     backend = getattr(request.app.state, "backend", None)
 
     if using_sandbox and backend is not None and sandbox_home:
-        # --- Daytona sandbox: list files via backend glob ---
+        # PC directory lives alongside workspace: /home/daytona/PC
+        pc_dir = str(PurePosixPath(sandbox_home).parent / "PC")
         try:
             file_infos = await asyncio.to_thread(
-                backend.glob_info, "**/*", sandbox_home
+                backend.glob_info, "**/*", pc_dir
             )
         except Exception:
             return {"files": []}
@@ -232,14 +234,12 @@ async def list_workspace_files(request: Request) -> dict:
         for fi in file_infos:
             if fi.get("is_dir"):
                 continue
-            full_path: str = fi["path"]
-            rel = full_path.removeprefix(sandbox_home).lstrip("/")
-            if not rel:
+            abs_path: str = fi["path"]
+            name = PurePosixPath(abs_path).name
+            if not name:
                 continue
-            parts = PurePosixPath(rel).parts
-            if not parts or _is_excluded(parts):
-                continue
-            files.append({"path": rel, "name": parts[-1]})
+            # Return the full absolute path so the content endpoint can use it directly
+            files.append({"path": abs_path, "name": name})
         return {"files": sorted(files, key=lambda f: f["path"])}
 
     # --- Local filesystem ---
@@ -258,7 +258,11 @@ async def list_workspace_files(request: Request) -> dict:
 
 @router.get("/workspace/config")
 async def list_config_files(request: Request) -> dict:
-    """List all files in the agent's core/ config directory."""
+    """List all markdown (.md) files in the agent's workspace (config / memory files).
+
+    In sandbox mode, scans the entire sandbox_home for *.md files.
+    Paths are returned relative to sandbox_home so content endpoints can resolve them.
+    """
     using_sandbox: bool = getattr(request.app.state, "using_sandbox", False)
     sandbox_home: str | None = getattr(request.app.state, "sandbox_home", None)
     backend = getattr(request.app.state, "backend", None)
@@ -266,7 +270,7 @@ async def list_config_files(request: Request) -> dict:
     if using_sandbox and backend is not None and sandbox_home:
         try:
             file_infos = await asyncio.to_thread(
-                backend.glob_info, "core/**/*", sandbox_home
+                backend.glob_info, "**/*.md", sandbox_home
             )
         except Exception:
             return {"files": []}
@@ -283,10 +287,9 @@ async def list_config_files(request: Request) -> dict:
         return {"files": sorted(files, key=lambda f: f["path"])}
 
     # --- Local filesystem ---
-    config_dir = WORKSPACE / "core"
     files = []
-    if config_dir.exists():
-        for path in sorted(config_dir.rglob("*")):
+    if WORKSPACE.exists():
+        for path in sorted(WORKSPACE.rglob("*.md")):
             if not path.is_file():
                 continue
             rel = path.relative_to(WORKSPACE)
@@ -302,7 +305,8 @@ async def get_workspace_file(request: Request, path: str = Query(...)) -> Respon
     backend = getattr(request.app.state, "backend", None)
 
     if using_sandbox and backend is not None and sandbox_home:
-        full_path = f"{sandbox_home}/{path}"
+        # Absolute paths (e.g. /home/daytona/PC/...) are used as-is; relative paths are under sandbox_home
+        full_path = path if path.startswith("/") else f"{sandbox_home}/{path}"
         try:
             results = await asyncio.to_thread(backend.download_files, [full_path])
         except Exception:
@@ -338,17 +342,19 @@ async def update_workspace_file(request: Request, path: str = Query(...)) -> dic
     _MIRROR_FILENAMES = {"AGENTS.md", "SOUL.md", "IDENTITY.md", "USER.md", "HEARTBEAT.md", "CRON.md"}
 
     if using_sandbox and backend is not None and sandbox_home:
-        full_path = f"{sandbox_home}/{path}"
+        # Absolute paths (e.g. /home/daytona/PC/...) are used as-is; relative paths are under sandbox_home
+        full_path = path if path.startswith("/") else f"{sandbox_home}/{path}"
         try:
             await asyncio.to_thread(backend.upload_files, [(full_path, body)])
         except Exception as exc:
             raise HTTPException(status_code=500, detail=f"Sandbox upload failed: {exc}")
-        # Mirror memory files and skills/** edits to local workspace immediately
-        filename = path.split("/")[-1]
-        if filename in _MIRROR_FILENAMES or path.startswith("skills/"):
-            local_path = WORKSPACE / path
-            local_path.parent.mkdir(parents=True, exist_ok=True)
-            local_path.write_bytes(body)
+        # Mirror config and skills edits to local workspace (only for relative sandbox_home paths)
+        if not path.startswith("/"):
+            filename = path.split("/")[-1]
+            if filename in _MIRROR_FILENAMES or path.startswith("skills/"):
+                local_path = WORKSPACE / path
+                local_path.parent.mkdir(parents=True, exist_ok=True)
+                local_path.write_bytes(body)
         return {"saved": path}
 
     # --- Local filesystem ---
@@ -371,7 +377,8 @@ async def delete_workspace_file(request: Request, path: str = Query(...)) -> dic
     backend = getattr(request.app.state, "backend", None)
 
     if using_sandbox and backend is not None and sandbox_home:
-        full_path = f"{sandbox_home}/{path}"
+        # Absolute paths (e.g. /home/daytona/PC/...) are used as-is; relative paths are under sandbox_home
+        full_path = path if path.startswith("/") else f"{sandbox_home}/{path}"
         try:
             # DaytonaSandbox._sandbox is the raw Daytona Sandbox with fs.delete_file()
             raw_sandbox = getattr(backend, "_sandbox", None)
@@ -383,8 +390,8 @@ async def delete_workspace_file(request: Request, path: str = Query(...)) -> dic
             raise
         except Exception as exc:
             raise HTTPException(status_code=500, detail=f"Sandbox delete failed: {exc}")
-        # Mirror deletion of skills/** to local workspace
-        if path.startswith("skills/"):
+        # Mirror deletion of skills/** to local workspace (only for relative sandbox_home paths)
+        if not path.startswith("/") and path.startswith("skills/"):
             local_path = WORKSPACE / path
             if local_path.exists():
                 local_path.unlink()
@@ -419,7 +426,9 @@ async def upload_workspace_files(
         filename = Path(upload.filename or "upload").name
 
         if using_sandbox and backend is not None and sandbox_home:
-            full_path = f"{sandbox_home}/{filename}"
+            # Upload into the PC directory (mirrors the sandbox sidebar's file listing)
+            pc_dir = str(PurePosixPath(sandbox_home).parent / "PC")
+            full_path = f"{pc_dir}/{filename}"
             try:
                 await asyncio.to_thread(backend.upload_files, [(full_path, content)])
             except Exception as exc:
