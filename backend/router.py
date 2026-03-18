@@ -12,6 +12,7 @@ from fastapi import APIRouter, Depends, File, HTTPException, Query, Request, Upl
 from fastapi.responses import Response
 
 from schemas import (
+    AttachmentItem,
     ChatRequest,
     HealthResponse,
     ResumeRequest,
@@ -49,6 +50,43 @@ def _now_myt() -> str:
 router = APIRouter()
 
 
+# ── Helpers ─────────────────────────────────────────────────────────────────────
+
+def _build_user_content(message: str, attachments: list[AttachmentItem] | None) -> list | str:
+    """Build a LangChain-compatible message content from text + attachments.
+
+    Returns a plain string when there are no attachments, or a list of content
+    blocks (text / image_url) for multimodal messages.
+    """
+    if not attachments:
+        return message
+
+    content: list = []
+    if message:
+        content.append({"type": "text", "text": message})
+
+    for att in attachments:
+        if att.mime_type.startswith("image/"):
+            content.append({
+                "type": "image_url",
+                "image_url": {"url": f"data:{att.mime_type};base64,{att.content}"},
+            })
+        elif att.is_text:
+            ext = att.name.rsplit(".", 1)[-1].lower() if "." in att.name else ""
+            fence = f"```{ext}" if ext else "```"
+            content.append({
+                "type": "text",
+                "text": f"\n\n📎 **{att.name}**:\n{fence}\n{att.content}\n```",
+            })
+        else:
+            content.append({
+                "type": "text",
+                "text": f"\n\n📎 **{att.name}** (binary file)",
+            })
+
+    return content if content else (message or " ")
+
+
 # ── Dependency ─────────────────────────────────────────────────────────────────
 
 def get_agent(request: Request) -> Any:
@@ -75,6 +113,8 @@ async def chat(body: ChatRequest, agent: AgentDep) -> None:
     if body.checkpoint_id:
         config["configurable"]["checkpoint_id"] = body.checkpoint_id
 
+    user_content = _build_user_content(body.message, body.attachments)
+
     async def _stream() -> AsyncGenerator[str, None]:
         yield f"data: {json.dumps({'type': 'thread_id', 'thread_id': thread_id})}\n\n"
         async for chunk in stream_agent_events(
@@ -82,7 +122,7 @@ async def chat(body: ChatRequest, agent: AgentDep) -> None:
             {
                 "messages": [
                     {"role": "system", "content": f"Current datetime: {_now_myt()}"},
-                    {"role": "user", "content": body.message},
+                    {"role": "user", "content": user_content},
                 ]
             },
             config,
@@ -407,6 +447,34 @@ async def sync_workspace_from_sandbox() -> dict:
     from agent import sync_memory_from_sandbox as _sync
     report = await _sync()
     return report
+
+
+@router.get("/notifications/stream")
+async def notifications_stream() -> None:
+    """Long-lived SSE stream for server-initiated push notifications.
+
+    Heartbeat and cron jobs push messages here; the frontend listens via
+    EventSource and displays them as dismissable banners.
+    Keepalive comments are sent every 25 s to prevent proxy timeouts.
+    """
+    from notifications import subscribe, unsubscribe
+
+    q = subscribe()
+
+    async def _gen() -> AsyncGenerator[str, None]:
+        try:
+            while True:
+                try:
+                    msg = await asyncio.wait_for(q.get(), timeout=25)
+                    yield f"data: {json.dumps(msg)}\n\n"
+                except asyncio.TimeoutError:
+                    yield ": keepalive\n\n"
+        except asyncio.CancelledError:
+            pass
+        finally:
+            unsubscribe(q)
+
+    return sse_response(_gen())
 
 
 @router.get("/health", response_model=HealthResponse)

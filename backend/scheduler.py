@@ -79,8 +79,12 @@ def _parse_schedule(path: Path) -> list[dict]:
 
 # ── Agent invocation helpers ───────────────────────────────────────────────────
 
-async def _invoke_agent(prompt: str, thread_id: str) -> None:
-    """Call the agent with an isolated thread so it doesn't touch User's history."""
+async def _invoke_agent(prompt: str, thread_id: str, source: str = "system") -> None:
+    """Call the agent with an isolated thread so it doesn't touch User's history.
+
+    If the agent produces a non-empty, non-HEARTBEAT_OK response, it is broadcast
+    to all connected frontend clients via the notifications SSE channel.
+    """
     if _agent_invoker is None:
         log.warning("[scheduler] Agent invoker not set — skipping invocation.")
         return
@@ -92,7 +96,29 @@ async def _invoke_agent(prompt: str, thread_id: str) -> None:
             config,
         )
         log.info("[scheduler] Agent response for thread %s received.", thread_id)
-        return result
+
+        # Extract the last AI message and push to frontend if it contains user-facing content
+        messages = result.get("messages", []) if isinstance(result, dict) else []
+        last_ai = next(
+            (m for m in reversed(messages) if getattr(m, "type", "") == "ai"),
+            None,
+        )
+        if last_ai:
+            content = last_ai.content if isinstance(last_ai.content, str) else ""
+            if isinstance(last_ai.content, list):
+                # Handle multi-part content blocks
+                parts = [
+                    item.get("text", "")
+                    for item in last_ai.content
+                    if isinstance(item, dict) and item.get("type") == "text"
+                ]
+                content = "".join(parts)
+            content = content.strip()
+            if content and content != "HEARTBEAT_OK":
+                from notifications import broadcast
+                await broadcast({"type": "notification", "source": source, "message": content})
+                log.info("[scheduler] Notification broadcast for thread %s.", thread_id)
+
     except Exception as exc:
         log.error("[scheduler] Agent invocation failed for thread %s: %s", thread_id, exc)
 
@@ -109,14 +135,14 @@ async def run_heartbeat() -> None:
 
     log.info("[scheduler] Running heartbeat.")
     thread_id = f"heartbeat:{now.strftime('%Y%m%d-%H%M')}"
-    await _invoke_agent(HEARTBEAT_PROMPT, thread_id)
+    await _invoke_agent(HEARTBEAT_PROMPT, thread_id, source="heartbeat")
 
 
 async def run_cron_job(job_id: str, prompt: str) -> None:
     """Execute a scheduled cron job."""
     log.info("[scheduler] Running cron job: %s", job_id)
     thread_id = f"cron:{job_id}:{uuid.uuid4().hex[:8]}"
-    await _invoke_agent(prompt, thread_id)
+    await _invoke_agent(prompt, thread_id, source=f"cron:{job_id}")
 
 
 # ── Scheduler lifecycle ────────────────────────────────────────────────────────

@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import MessageBubble, {
   type Artifact,
   type Message,
@@ -31,6 +31,14 @@ function newId() {
 }
 
 /* ── Types ──────────────────────────────────────────────────── */
+
+/** A file attachment to be sent inline in the message (not uploaded to workspace). */
+type AttachmentItem = {
+  name: string;
+  mime_type: string;
+  content: string; // base64 for binary/images, plain text for text files
+  is_text: boolean;
+};
 
 /** A single entry in the thread's checkpoint history (time travel). */
 type HistoryEntry = {
@@ -80,6 +88,15 @@ type SSEData = {
   message?: string;
 };
 
+/* ── Static objects (defined outside component to avoid recreation on every render) ── */
+
+const SYNTAX_STYLE = {
+  margin: 0, borderRadius: 0, border: "none",
+  minHeight: "100%", fontSize: "0.8125rem",
+  lineHeight: "1.65", padding: "1.25rem 1.5rem",
+};
+const SYNTAX_CODE_PROPS = { style: { fontFamily: "var(--font-mono)" } };
+
 /* ── Component ──────────────────────────────────────────────── */
 
 export default function ChatInterface() {
@@ -98,7 +115,9 @@ export default function ChatInterface() {
   const [showSandbox, setShowSandbox] = useState(false);
   const [sandboxFiles, setSandboxFiles] = useState<{ path: string; name: string }[]>([]);
   const [sandboxModal, setSandboxModal] = useState<SandboxModalData | null>(null);
-  const [attachedFiles, setAttachedFiles] = useState<{ name: string; content: string; binary: boolean; file: File }[]>([]);
+  const [attachedFiles, setAttachedFiles] = useState<{ name: string; content: string; binary: boolean; mimeType: string; file: File }[]>([]);
+  const [notifications, setNotifications] = useState<{ id: number; source: string; message: string }[]>([]);
+  const notifIdRef = useRef(0);
 
   /* ── refs ── */
   const bottomRef = useRef<HTMLDivElement>(null);
@@ -112,7 +131,11 @@ export default function ChatInterface() {
   /** Whether a stream is active (avoids stale closure in callbacks) */
   const isStreamingRef = useRef(false);
   /** Queue of messages to send after the current stream ends */
-  const messageQueueRef = useRef<string[]>([]);
+  const messageQueueRef = useRef<{ text: string; attachments?: AttachmentItem[]; displayText?: string }[]>([]);
+  /** Batching: accumulated token/reasoning content waiting for next rAF flush */
+  const pendingTokenRef = useRef("");
+  const pendingReasoningRef = useRef("");
+  const rafIdRef = useRef(0);
 
   /* ── bootstrap: restore thread from localStorage ── */
   useEffect(() => {
@@ -125,6 +148,21 @@ export default function ChatInterface() {
     threadIdRef.current = threadId;
     if (threadId) localStorage.setItem(THREAD_KEY, threadId);
   }, [threadId]);
+
+  /* ── persistent SSE channel for heartbeat / cron push notifications ── */
+  useEffect(() => {
+    const es = new EventSource(`${BACKEND_URL}/notifications/stream`);
+    es.onmessage = (e) => {
+      try {
+        const data = JSON.parse(e.data);
+        if (data.type === "notification" && data.message) {
+          const id = ++notifIdRef.current;
+          setNotifications((prev) => [...prev, { id, source: data.source ?? "system", message: data.message }]);
+        }
+      } catch { /* ignore malformed events */ }
+    };
+    return () => es.close();
+  }, []);
 
   /* ── refresh workspace file lists when a stream finishes and any sidebar is open ── */
   useEffect(() => {
@@ -143,10 +181,34 @@ export default function ChatInterface() {
     }
   }, [isStreaming, showSandbox, showAgentConfig]);
 
-  /* ── auto-scroll on new content ── */
+  /* ── auto-scroll: only on new message added, or when streaming ends ── */
   useEffect(() => {
     bottomRef.current?.scrollIntoView({ behavior: "smooth" });
-  }, [messages]);
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [messages.length]);
+
+  useEffect(() => {
+    if (!isStreaming) bottomRef.current?.scrollIntoView({ behavior: "smooth" });
+  }, [isStreaming]);
+
+  /* ── Token batching flush: called via requestAnimationFrame ─── */
+  const flushTokens = useCallback(() => {
+    const tok = pendingTokenRef.current;
+    const reas = pendingReasoningRef.current;
+    pendingTokenRef.current = "";
+    pendingReasoningRef.current = "";
+    rafIdRef.current = 0;
+    if (!tok && !reas) return;
+    setMessages((prev) =>
+      prev.map((m) => {
+        if (m.id !== assistantIdRef.current) return m;
+        const next = { ...m };
+        if (tok) next.content = m.content + tok;
+        if (reas) { next.reasoning = (m.reasoning ?? "") + reas; next.isReasoning = true; }
+        return next;
+      })
+    );
+  }, []);
 
   /* ─────────────────────────────────────────────────────────────
      processSSEStream — shared parser used by /chat and /resume
@@ -184,33 +246,19 @@ export default function ChatInterface() {
               if (data.thread_id) setThreadId(data.thread_id);
               break;
 
-            /* ── Markdown message: main assistant text tokens ── */
+            /* ── Markdown message: main assistant text tokens (batched via rAF) ── */
             case "token":
               if (data.content) {
-                setMessages((prev) =>
-                  prev.map((m) =>
-                    m.id === assistantId
-                      ? { ...m, content: m.content + data.content }
-                      : m
-                  )
-                );
+                pendingTokenRef.current += data.content;
+                if (!rafIdRef.current) rafIdRef.current = requestAnimationFrame(flushTokens);
               }
               break;
 
-            /* ── Reasoning tokens: thinking / extended reasoning ── */
+            /* ── Reasoning tokens: thinking / extended reasoning (batched via rAF) ── */
             case "reasoning":
               if (data.content) {
-                setMessages((prev) =>
-                  prev.map((m) =>
-                    m.id === assistantId
-                      ? {
-                          ...m,
-                          reasoning: (m.reasoning ?? "") + data.content,
-                          isReasoning: true,
-                        }
-                      : m
-                  )
-                );
+                pendingReasoningRef.current += data.content;
+                if (!rafIdRef.current) rafIdRef.current = requestAnimationFrame(flushTokens);
               }
               break;
 
@@ -495,6 +543,7 @@ export default function ChatInterface() {
 
             /* ── Error ── */
             case "error":
+              if (rafIdRef.current) { cancelAnimationFrame(rafIdRef.current); flushTokens(); }
               setMessages((prev) =>
                 prev.map((m) =>
                   m.id === assistantId
@@ -511,6 +560,7 @@ export default function ChatInterface() {
 
             /* ── Done: stream finished ── */
             case "done":
+              if (rafIdRef.current) { cancelAnimationFrame(rafIdRef.current); flushTokens(); }
               setMessages((prev) =>
                 prev.map((m) =>
                   m.id === assistantId
@@ -523,7 +573,7 @@ export default function ChatInterface() {
         }
       }
     },
-    []
+    [flushTokens]
   );
 
   /* ─────────────────────────────────────────────────────────────
@@ -532,13 +582,13 @@ export default function ChatInterface() {
   const sendMessage = useCallback(
     async (
       text: string,
-      opts?: { checkpointId?: string; skipQueue?: boolean }
+      opts?: { checkpointId?: string; skipQueue?: boolean; attachments?: AttachmentItem[]; displayText?: string }
     ) => {
-      if (!text.trim()) return;
+      if (!text.trim() && !opts?.attachments?.length) return;
 
       // Message queues: buffer if a stream is already running
       if (isStreamingRef.current && !opts?.skipQueue) {
-        messageQueueRef.current.push(text);
+        messageQueueRef.current.push({ text, attachments: opts?.attachments, displayText: opts?.displayText });
         setQueuedCount(messageQueueRef.current.length);
         return;
       }
@@ -548,8 +598,8 @@ export default function ChatInterface() {
 
       const tid = threadIdRef.current;
 
-      // Add user message
-      const userMsg: Message = { id: newId(), role: "user", content: text };
+      // Add user message (use displayText for the bubble if provided)
+      const userMsg: Message = { id: newId(), role: "user", content: opts?.displayText ?? text };
       setMessages((prev) => [...prev, userMsg]);
 
       // Placeholder assistant message
@@ -568,6 +618,7 @@ export default function ChatInterface() {
             message: text,
             thread_id: tid,
             ...(opts?.checkpointId && { checkpoint_id: opts.checkpointId }),
+            ...(opts?.attachments?.length && { attachments: opts.attachments }),
           }),
         });
 
@@ -600,7 +651,7 @@ export default function ChatInterface() {
         const next = messageQueueRef.current.shift();
         setQueuedCount(messageQueueRef.current.length);
         if (next) {
-          setTimeout(() => sendMessage(next, { skipQueue: true }), 0);
+          setTimeout(() => sendMessage(next.text, { skipQueue: true, attachments: next.attachments, displayText: next.displayText }), 0);
         }
       }
     },
@@ -622,12 +673,23 @@ export default function ChatInterface() {
     const next = await Promise.all(
       files.map(async (f) => {
         const ext = f.name.split(".").pop()?.toLowerCase() ?? "";
+        const mimeType = f.type || "application/octet-stream";
         const isText = f.type.startsWith("text/") || TEXT_EXTS.has(ext);
         if (isText) {
           const content = await f.text();
-          return { name: f.name, content, binary: false, file: f };
+          return { name: f.name, content, binary: false, mimeType, file: f };
         }
-        return { name: f.name, content: "", binary: true, file: f };
+        // Read binary/image files as base64 so they can be sent inline
+        const content = await new Promise<string>((resolve) => {
+          const reader = new FileReader();
+          reader.onload = () => {
+            const dataUrl = reader.result as string;
+            // Strip the "data:...;base64," prefix — keep only the raw base64
+            resolve(dataUrl.split(",")[1] ?? "");
+          };
+          reader.readAsDataURL(f);
+        });
+        return { name: f.name, content, binary: true, mimeType, file: f };
       })
     );
     setAttachedFiles((prev) => [...prev, ...next]);
@@ -670,34 +732,24 @@ export default function ChatInterface() {
     const files = attachedFiles;
     setAttachedFiles([]);
 
-    // Upload all attached files to workspace
+    // Build attachments for the backend (no workspace upload — agent decides if it wants to save)
+    const attachments: AttachmentItem[] | undefined = files.length > 0
+      ? files.map((a) => ({
+          name: a.name,
+          mime_type: a.mimeType,
+          content: a.content,
+          is_text: !a.binary,
+        }))
+      : undefined;
+
+    // Build display text for the user bubble (file names only, no content)
+    let displayText: string | undefined;
     if (files.length > 0) {
-      const formData = new FormData();
-      files.forEach((a) => formData.append("files", a.file));
-      try {
-        await fetch(`${BACKEND_URL}/workspace/upload`, { method: "POST", body: formData });
-      } catch { /* ignore upload errors — file content is still inlined below */ }
+      const names = files.map((f) => `📎 ${f.name}`).join("  ·  ");
+      displayText = text ? `${text}\n\n${names}` : names;
     }
 
-    // Build message with inlined text file content
-    let messageText = text;
-    if (files.length > 0) {
-      const fileSection = files
-        .map((a) => {
-          if (!a.binary && a.content) {
-            const ext = a.name.split(".").pop()?.toLowerCase() ?? "";
-            const lang = EXT_TO_LANG[ext] ?? "";
-            return `\n\n📎 **${a.name}**:\n\`\`\`${lang}\n${a.content}\n\`\`\``;
-          }
-          return `\n\n📎 **${a.name}** (binary file — uploaded to workspace)`;
-        })
-        .join("");
-      messageText = text
-        ? text + fileSection
-        : `I'm sharing ${files.length} file${files.length > 1 ? "s" : ""} with you:` + fileSection;
-    }
-
-    sendMessage(messageText);
+    sendMessage(text, { attachments, displayText });
   };
 
   const handleKeyDown = (e: React.KeyboardEvent<HTMLTextAreaElement>) => {
@@ -949,7 +1001,10 @@ export default function ChatInterface() {
   /* ── Render ─────────────────────────────────────────────────── */
 
   const showOverview = messages.length === 0;
-  const chatArtifacts = messages.flatMap((m) => m.artifacts ?? []).filter((a) => !a.isStreaming && !!a.content);
+  const chatArtifacts = useMemo(
+    () => messages.flatMap((m) => m.artifacts ?? []).filter((a) => !a.isStreaming && !!a.content),
+    [messages]
+  );
 
   return (
     <><div className="flex flex-col h-screen" style={{ background: "var(--bg)" }}>
@@ -1012,6 +1067,35 @@ export default function ChatInterface() {
           </button>
         </div>
       </header>
+
+      {/* ── Heartbeat / cron notifications ── */}
+      {notifications.length > 0 && (
+        <div className="shrink-0 flex flex-col gap-1 px-4 py-2" style={{ borderBottom: "1px solid var(--border)", background: "var(--surface)" }}>
+          {notifications.map((n) => (
+            <div
+              key={n.id}
+              className="flex items-start gap-3 px-3 py-2 rounded-lg text-sm"
+              style={{ background: "var(--surface-elevated)", border: "1px solid var(--border-bright)" }}
+            >
+              <span style={{ color: "var(--accent)", fontSize: "12px", marginTop: "1px", flexShrink: 0 }}>
+                {n.source.startsWith("cron") ? "⏰" : "💬"}
+              </span>
+              <span className="flex-1 leading-relaxed" style={{ color: "var(--text-secondary)", fontFamily: "var(--font-body)", fontSize: "13px" }}>
+                {n.message}
+              </span>
+              <button
+                onClick={() => setNotifications((prev) => prev.filter((x) => x.id !== n.id))}
+                className="shrink-0 leading-none"
+                style={{ color: "var(--text-muted)", fontSize: "14px", marginTop: "1px" }}
+                onMouseEnter={e => (e.currentTarget.style.color = "var(--text)")}
+                onMouseLeave={e => (e.currentTarget.style.color = "var(--text-muted)")}
+              >
+                ✕
+              </button>
+            </div>
+          ))}
+        </div>
+      )}
 
       {/* ── Body ── */}
       <div className="flex flex-1 overflow-hidden">
@@ -1820,16 +1904,8 @@ export default function ChatInterface() {
                   <SyntaxHighlighter
                     language={EXT_TO_LANG[ext] ?? "text"}
                     style={okaidia}
-                    customStyle={{
-                      margin: 0,
-                      borderRadius: 0,
-                      border: "none",
-                      minHeight: "100%",
-                      fontSize: "0.8125rem",
-                      lineHeight: "1.65",
-                      padding: "1.25rem 1.5rem",
-                    }}
-                    codeTagProps={{ style: { fontFamily: "var(--font-mono)" } }}
+                    customStyle={SYNTAX_STYLE}
+                    codeTagProps={SYNTAX_CODE_PROPS}
                     wrapLongLines={false}
                   >
                     {displayContent}
