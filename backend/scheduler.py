@@ -223,9 +223,9 @@ async def run_cron_job(job_id: str, prompt: str) -> None:
 
 # ── Scheduler lifecycle ────────────────────────────────────────────────────────
 
-async def start_scheduler(agent: Any) -> None:
+async def start_scheduler(agent: Any, backend: Any = None, sandbox_home: str | None = None) -> None:
     """Initialize APScheduler and register heartbeat + cron jobs."""
-    global _scheduler, _agent_invoker
+    global _scheduler, _agent_invoker, _backend, _sandbox_home
 
     try:
         from apscheduler.schedulers.asyncio import AsyncIOScheduler
@@ -238,10 +238,12 @@ async def start_scheduler(agent: Any) -> None:
         return
 
     _agent_invoker = agent
+    _backend = backend
+    _sandbox_home = sandbox_home
     _scheduler = AsyncIOScheduler()
 
     # ── Heartbeat: interval + active hours read from HEARTBEAT.md ──
-    hb_cfg = _parse_heartbeat_config()
+    hb_cfg = await _parse_heartbeat_config()
     interval_min = hb_cfg["interval_minutes"]
     start_h = hb_cfg["start_hour"]
     end_h = hb_cfg["end_hour"]
@@ -329,4 +331,4 @@ async def stop_scheduler() -> None:
     if _scheduler is not None:
         _scheduler.shutdown(wait=False)
         log.info("[scheduler] Scheduler stopped.")
-        _scheduler =
+        _scheduler = None

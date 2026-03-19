@@ -22,7 +22,7 @@ async def lifespan(app: FastAPI):
         app.state.backend = backend
         app.state.using_sandbox = USING_SANDBOX
         app.state.sandbox_home = SANDBOX_HOME
-        await start_scheduler(agent)
+        await start_scheduler(agent, backend=backend, sandbox_home=SANDBOX_HOME)
         yield
         await stop_scheduler()
 

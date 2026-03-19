@@ -86,15 +86,6 @@ if settings.daytona_api_key:
     backend     = _EnvAwareDaytonaSandbox(sandbox=_raw_sandbox)
     RAW_SANDBOX = _raw_sandbox  # exposed for utility scripts (e.g. reset_sandbox.py)
 
-    # Seed the sandbox with local workspace files so MemoryMiddleware can read them.
-    _seed_files = [
-        (f"{_workspace}/{f.relative_to(LOCAL_WORKSPACE).as_posix()}", f.read_bytes())
-        for f in LOCAL_WORKSPACE.rglob("*")
-        if f.is_file()
-    ]
-    if _seed_files:
-        backend.upload_files(_seed_files)
-
     MEMORY_SOURCES = [
         f"{_workspace}/core/AGENTS.md",
         f"{_workspace}/core/SOUL.md",

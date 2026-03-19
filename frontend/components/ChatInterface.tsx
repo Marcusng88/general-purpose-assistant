@@ -225,17 +225,23 @@ export default function ChatInterface() {
         if (done) break;
 
         buffer += decoder.decode(value, { stream: true });
-        // SSE events are separated by double newline
-        const parts = buffer.split("\n\n");
+        // SSE events are separated by a blank line. Handle both LF and CRLF.
+        const parts = buffer.split(/\r?\n\r?\n/);
         buffer = parts.pop() ?? "";
 
         for (const part of parts) {
-          const line = part.trim();
-          if (!line.startsWith("data: ")) continue;
+          const lines = part.split(/\r?\n/);
+          const dataLines: string[] = [];
+          for (const line of lines) {
+            if (!line.startsWith("data:")) continue;
+            dataLines.push(line.slice(5).trimStart());
+          }
+          if (!dataLines.length) continue;
+          const payload = dataLines.join("\n");
 
           let data: SSEData;
           try {
-            data = JSON.parse(line.slice(6));
+            data = JSON.parse(payload);
           } catch {
             continue;
           }

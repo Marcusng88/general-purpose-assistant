@@ -1,6 +1,6 @@
 # Cron Schedule
 
-Machine-readable schedule parsed by `backend/scheduler.py`.
+Machine-readable schedule parsed by `backend/app/services/scheduler.py`.
 Each entry is a YAML-like block. Do not change the key names.
 
 - id: daily_summary
