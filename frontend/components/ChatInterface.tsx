@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import SchedulerPanel from "./SchedulerPanel";
 import MessageBubble, {
   type Artifact,
   type Message,
@@ -84,8 +85,9 @@ type SSEData = {
   artifact_id?: string;
   artifact_type?: string;
   title?: string;
-  // error
+  // error / notification
   message?: string;
+  source?: string;
 };
 
 /* ── Static objects (defined outside component to avoid recreation on every render) ── */
@@ -118,6 +120,8 @@ export default function ChatInterface() {
   const [attachedFiles, setAttachedFiles] = useState<{ name: string; content: string; binary: boolean; mimeType: string; file: File }[]>([]);
   const [notifications, setNotifications] = useState<{ id: number; source: string; message: string }[]>([]);
   const notifIdRef = useRef(0);
+  const [showScheduler, setShowScheduler] = useState(false);
+  const [schedulerRefreshTick, setSchedulerRefreshTick] = useState(0);
 
   /* ── refs ── */
   const bottomRef = useRef<HTMLDivElement>(null);
@@ -158,6 +162,18 @@ export default function ChatInterface() {
         if (data.type === "notification" && data.message) {
           const id = ++notifIdRef.current;
           setNotifications((prev) => [...prev, { id, source: data.source ?? "system", message: data.message }]);
+        }
+        if (data.type === "scheduler_result" && data.content) {
+          // Inject scheduled job output as a chat message pair
+          const label = `⏰ Scheduled: ${data.source ?? "job"}`;
+          setMessages((prev) => [
+            ...prev,
+            { id: Math.random().toString(36).slice(2, 10), role: "user" as const, content: label, isStreaming: false },
+            { id: Math.random().toString(36).slice(2, 10), role: "assistant" as const, content: data.content as string, isStreaming: false },
+          ]);
+        }
+        if (data.type === "scheduler_update") {
+          setSchedulerRefreshTick((t) => t + 1);
         }
       } catch { /* ignore malformed events */ }
     };
@@ -1056,6 +1072,14 @@ export default function ChatInterface() {
           >
             Sandbox
           </button>
+          <button
+            onClick={() => setShowScheduler((s) => !s)}
+            title="Scheduler — manage scheduled jobs"
+            className="btn-ghost"
+            style={showScheduler ? { color: "var(--teal)", borderColor: "rgba(59,157,173,0.4)", background: "var(--teal-dim)" } : {}}
+          >
+            Scheduler
+          </button>
           {threadId && (
             <button
               onClick={loadHistory}
@@ -1105,6 +1129,13 @@ export default function ChatInterface() {
 
       {/* ── Body ── */}
       <div className="flex flex-1 overflow-hidden">
+        {/* ── Scheduler panel ── */}
+        {showScheduler && (
+          <SchedulerPanel
+            onClose={() => setShowScheduler(false)}
+            refreshTrigger={schedulerRefreshTick}
+          />
+        )}
         {/* ── Agent Config panel ── */}
         {showAgentConfig && (
           <aside

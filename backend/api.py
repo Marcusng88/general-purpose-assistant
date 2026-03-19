@@ -7,7 +7,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from langgraph.checkpoint.sqlite.aio import AsyncSqliteSaver
 
 from config import get_settings
-from router import router
+from routes import router
 
 settings = get_settings()
 
@@ -23,6 +23,8 @@ async def lifespan(app: FastAPI):
         app.state.using_sandbox = USING_SANDBOX
         app.state.sandbox_home = SANDBOX_HOME
         await start_scheduler(agent, backend=backend, sandbox_home=SANDBOX_HOME)
+        from scheduler import get_service
+        app.state.scheduler = get_service()
         yield
         await stop_scheduler()
 

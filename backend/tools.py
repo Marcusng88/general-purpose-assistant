@@ -1,3 +1,4 @@
+import shlex
 import subprocess
 import sys
 from pathlib import Path
@@ -54,7 +55,6 @@ def run_script(script_path: str, script_args: str = "") -> str:
     if not full_path.exists():
         return f"Error: Script not found at {full_path}. Check the path."
 
-    import shlex
     parsed_args = shlex.split(script_args) if script_args else []
     cmd = [sys.executable, str(full_path)] + parsed_args
     try:
