@@ -16,9 +16,33 @@ router = APIRouter()
 
 _MYT = datetime.timezone(datetime.timedelta(hours=8))
 
+_SKILLS_REMINDER = """
+---
+[REMINDER — SKILLS] Before responding to this message, check /skills/ for a relevant skill. 
+Read the matching SKILL.md before tackling any domain-specific task."""
+
+_WORKSPACE_REMINDER = """
+[REMINDER — WORKSPACE UPKEEP] After delivering your response, complete each applicable step:
+1. USER INSIGHT   → Learned a new preference or fact about the user? Update core/USER.md.
+2. DAILY LOG      → Append a brief entry to memory/daily/{today}.md (create file if missing).
+3. TASK TRACKING  → Task started, progressed, or completed? Update tasks/active.md and tasks/completed.md.
+4. STATE SYNC     → Write latest context and timestamp to state/current_state.json.
+5. SKILL CAPTURE  → Reusable pattern emerged not covered by an existing skill? Create or update /skills/<topic>/SKILL.md.
+Steps 1-4 are always checked. Step 5 only when a genuinely new pattern emerges.
+You need to manage your workspace consistently to maintain and improve your performance over time.
+"""
+
 
 def _now_myt() -> str:
     return datetime.datetime.now(_MYT).strftime("%Y-%m-%d %H:%M:%S MYT")
+
+
+def _with_reminders(content: list | str) -> list | str:
+    """Append skills and workspace reminders to the user message content."""
+    reminder_text = _SKILLS_REMINDER + "\n" + _WORKSPACE_REMINDER
+    if isinstance(content, list):
+        return content + [{"type": "text", "text": reminder_text}]
+    return content + reminder_text
 
 
 def _build_user_content(message: str, attachments: list[AttachmentItem] | None) -> list | str:
@@ -70,7 +94,7 @@ async def chat(body: ChatRequest, agent: AgentDep) -> None:
     if body.checkpoint_id:
         config["configurable"]["checkpoint_id"] = body.checkpoint_id
 
-    user_content = _build_user_content(body.message, body.attachments)
+    user_content = _with_reminders(_build_user_content(body.message, body.attachments))
 
     async def _stream() -> AsyncGenerator[str, None]:
         yield f"data: {json.dumps({'type': 'thread_id', 'thread_id': thread_id})}\n\n"
