@@ -60,6 +60,9 @@ cover/
 local_settings.py
 db.sqlite3
 db.sqlite3-journal
+*.db
+*.db-shm
+*.db-wal
 
 # Flask stuff:
 instance/
@@ -222,3 +225,6 @@ backend/workspace/reflection/
 backend/workspace/knowledge/
 backend/workspace/cron/
 backend/workspace/state/
+
+.playwright-mcp/
+backend/workspace/

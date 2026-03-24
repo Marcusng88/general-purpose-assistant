@@ -13,9 +13,6 @@ if __name__ == "__main__":
         reload_excludes=[
             "**/.venv/**",
             "**/__pycache__/**",
-            "*.db",
-            "*.db-shm",
-            "*.db-wal",
             "**/workspace/**",
         ],
     )

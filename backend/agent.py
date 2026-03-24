@@ -28,7 +28,6 @@ from tools import web_search
 
 log      = logging.getLogger(__name__)
 settings = get_settings()
-DB_PATH  = Path(__file__).parent / "checkpoints.db"
 
 # ── Model ──────────────────────────────────────────────────────────────────────
 
