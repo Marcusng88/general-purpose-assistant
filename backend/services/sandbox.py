@@ -133,10 +133,17 @@ if settings.daytona_api_key:
     SANDBOX_HOME  = _workspace
 
     def clear_sandbox_files() -> dict:
-        """Remove all files/directories from the Daytona sandbox workspace."""
+        """Remove all user-created files from the Daytona sandbox home directory.
+
+        Everything under the user home (_home) is deleted except the agent's
+        internal workspace subdirectory (_workspace), which contains agent memory
+        and config files that are actually stored on local disk via CompositeBackend.
+        """
+        from pathlib import PurePosixPath as _PPP
+        workspace_name = _PPP(_workspace).name
         try:
             result = _raw_sandbox.process.exec(
-                f"cd {_workspace} && rm -rf * 2>&1; echo CLEARED"
+                f'find {_home} -mindepth 1 -maxdepth 1 ! -name "{workspace_name}" -exec rm -rf {{}} + 2>&1; echo CLEARED'
             )
             return {"cleared": True, "output": (result.result or "").strip()}
         except Exception as exc:

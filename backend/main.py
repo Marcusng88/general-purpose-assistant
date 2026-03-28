@@ -9,7 +9,7 @@ if __name__ == "__main__":
         host=settings.host,
         port=settings.port,
         # reload=settings.reload,
-        reload=False,
+        reload=True,
         # reload_dirs=[str(Path(__file__).parent)],
         # reload_excludes=[
         #     "**/.venv/**",

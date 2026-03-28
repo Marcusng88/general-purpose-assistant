@@ -43,9 +43,10 @@ def _is_local_path(path: str) -> bool:
 async def list_workspace_files(sb: SandboxDep) -> dict:
     """List all files in the sandbox's PC directory (or local workspace in non-sandbox mode)."""
     if sb.using_sandbox and sb.backend is not None and sb.sandbox_home:
-        pc_dir = str(PurePosixPath(sb.sandbox_home).parent / "PC")
+        home_dir = str(PurePosixPath(sb.sandbox_home).parent)
+        workspace_prefix = sb.sandbox_home.rstrip("/") + "/"
         try:
-            file_infos = await asyncio.to_thread(sb.backend.glob_info, "**/*", pc_dir)
+            file_infos = await asyncio.to_thread(sb.backend.glob_info, "**/*", home_dir)
         except Exception:
             return {"files": []}
         files = []
@@ -53,6 +54,9 @@ async def list_workspace_files(sb: SandboxDep) -> dict:
             if fi.get("is_dir"):
                 continue
             abs_path: str = fi["path"]
+            # Exclude agent-internal workspace directory
+            if abs_path.startswith(workspace_prefix) or abs_path == sb.sandbox_home:
+                continue
             name = PurePosixPath(abs_path).name
             if not name:
                 continue

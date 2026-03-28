@@ -21,7 +21,14 @@ from services.sandbox import (
     SANDBOX_HOME,
 )
 from agents.subagents import agent as subagent
-from tools import web_search
+from tools import (
+    web_search,
+    list_cron_jobs,
+    add_cron_job,
+    update_cron_job,
+    delete_cron_job,
+    update_heartbeat_config,
+)
 
 log      = logging.getLogger(__name__)
 settings = get_settings()
@@ -29,7 +36,7 @@ settings = get_settings()
 # ── Model ──────────────────────────────────────────────────────────────────────
 
 model = ChatGoogleGenerativeAI(
-    model="gemini-3-flash-preview",
+    model="gemini-3.1-flash-lite-preview",
     google_api_key=settings.google_api_key,
     streaming=True,
 )
@@ -45,11 +52,13 @@ middleware = MemoryMiddleware(
 
 # ── Tools ──────────────────────────────────────────────────────────────────────
 
+_CRON_TOOLS = [list_cron_jobs, add_cron_job, update_cron_job, delete_cron_job, update_heartbeat_config]
+
 if USING_SANDBOX:
-    _tools = [web_search]
+    _tools = [web_search] + _CRON_TOOLS
 else:
     from tools import run_code, run_script
-    _tools = [web_search, run_code, run_script]
+    _tools = [web_search, run_code, run_script] + _CRON_TOOLS
 
 # ── System prompt ──────────────────────────────────────────────────────────────
 

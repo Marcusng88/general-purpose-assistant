@@ -5,6 +5,13 @@ from pathlib import Path
 from langchain_core.tools import tool
 
 from config import get_settings
+from tools.cron_tools import (  # noqa: F401 — re-exported for agent registration
+    list_cron_jobs,
+    add_cron_job,
+    update_cron_job,
+    delete_cron_job,
+    update_heartbeat_config,
+)
 
 ROOT = Path(__file__).parent.parent / "workspace"
 

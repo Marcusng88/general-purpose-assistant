@@ -110,8 +110,6 @@ export default function ChatInterface() {
   const [hasInterrupt, setHasInterrupt] = useState(false);
   const [threadHistory, setThreadHistory] = useState<HistoryEntry[]>([]);
   const [showHistory, setShowHistory] = useState(false);
-  const [showAgentConfig, setShowAgentConfig] = useState(false);
-  const [configFiles, setConfigFiles] = useState<{ path: string; name: string }[]>([]);
   // Message queue — messages sent while a stream is in progress
   const [queuedCount, setQueuedCount] = useState(0);
   const [showSandbox, setShowSandbox] = useState(false);
@@ -189,13 +187,7 @@ export default function ChatInterface() {
         .then((d) => setSandboxFiles(d.files ?? []))
         .catch(() => {});
     }
-    if (showAgentConfig) {
-      fetch(`${BACKEND_URL}/workspace/config`)
-        .then((r) => r.json())
-        .then((d) => setConfigFiles(d.files ?? []))
-        .catch(() => {});
-    }
-  }, [isStreaming, showSandbox, showAgentConfig]);
+  }, [isStreaming, showSandbox]);
 
   /* ── auto-scroll: only on new message added, or when streaming ends ── */
   useEffect(() => {
@@ -941,22 +933,6 @@ export default function ChatInterface() {
       });
   };
 
-  /* ── Agent Config ── */
-  const loadAgentConfig = async () => {
-    if (showAgentConfig) {
-      setShowAgentConfig(false);
-      return;
-    }
-    try {
-      const res = await fetch(`${BACKEND_URL}/workspace/config`);
-      const data = await res.json();
-      setConfigFiles(data.files ?? []);
-    } catch {
-      setConfigFiles([]);
-    }
-    setShowAgentConfig(true);
-  };
-
   /* ── Sandbox ── */
   const loadSandbox = async () => {
     if (showSandbox) { setShowSandbox(false); return; }
@@ -1057,14 +1033,6 @@ export default function ChatInterface() {
         </div>
         <div className="flex items-center gap-1.5">
           <button
-            onClick={loadAgentConfig}
-            title="View and edit agent config files"
-            className="btn-ghost"
-            style={showAgentConfig ? { color: "var(--teal)", borderColor: "rgba(59,157,173,0.4)", background: "var(--teal-dim)" } : {}}
-          >
-            Agent Config
-          </button>
-          <button
             onClick={loadSandbox}
             title="Sandbox — workspace files and chat artifacts"
             className="btn-ghost"
@@ -1136,68 +1104,6 @@ export default function ChatInterface() {
             refreshTrigger={schedulerRefreshTick}
           />
         )}
-        {/* ── Agent Config panel ── */}
-        {showAgentConfig && (
-          <aside
-            className="w-60 shrink-0 flex flex-col animate-fade-in"
-            style={{ borderRight: "1px solid var(--border)", background: "var(--surface)" }}
-          >
-            <div
-              className="flex items-center justify-between px-4 py-3"
-              style={{ borderBottom: "1px solid var(--border)" }}
-            >
-              <span
-                className="text-[13px] font-bold uppercase tracking-widest"
-                style={{ color: "var(--text-muted)", fontFamily: "var(--font-display)" }}
-              >
-                Agent Config
-              </span>
-              <button
-                onClick={() => setShowAgentConfig(false)}
-                className="text-sm leading-none transition-colors w-5 h-5 flex items-center justify-center rounded"
-                style={{ color: "var(--text-muted)" }}
-                onMouseEnter={e => (e.currentTarget.style.color = "var(--text)")}
-                onMouseLeave={e => (e.currentTarget.style.color = "var(--text-muted)")}
-              >
-                ✕
-              </button>
-            </div>
-            <div className="flex-1 overflow-y-auto py-1">
-              {configFiles.length === 0 ? (
-                <p className="text-xs px-4 py-3" style={{ color: "var(--text-muted)" }}>No config files found.</p>
-              ) : (
-                configFiles.map((file) => (
-                  <div
-                    key={file.path}
-                    className="flex items-center px-4 py-2.5 transition-colors cursor-pointer"
-                    style={{ borderBottom: "1px solid var(--border)" }}
-                    onClick={() => openSandboxFile(file)}
-                    onMouseEnter={e => (e.currentTarget.style.background = "var(--surface-hover)")}
-                    onMouseLeave={e => (e.currentTarget.style.background = "transparent")}
-                  >
-                    <span className="text-sm shrink-0 mr-2">📝</span>
-                    <div className="min-w-0 flex-1">
-                      <div
-                        className="text-xs font-medium truncate"
-                        style={{ color: "var(--text-secondary)", fontFamily: "var(--font-body)" }}
-                      >
-                        {file.name}
-                      </div>
-                      <div
-                        className="text-[12px] mt-0.5 uppercase tracking-widest"
-                        style={{ color: "var(--text-muted)", fontFamily: "var(--font-display)" }}
-                      >
-                        {file.path.split("/").slice(0, -1).join("/")}
-                      </div>
-                    </div>
-                    <span className="text-xs ml-2 shrink-0" style={{ color: "var(--text-muted)" }}>↗</span>
-                  </div>
-                ))
-              )}
-            </div>
-          </aside>
-        )}
-
         {/* ── Sandbox panel ── */}
         {showSandbox && (
           <aside
@@ -1215,6 +1121,24 @@ export default function ChatInterface() {
                 Sandbox
               </span>
               <div className="flex items-center gap-2">
+                <button
+                  onClick={async () => {
+                    if (!window.confirm("Clear all files in the sandbox? This cannot be undone.")) return;
+                    await fetch(`${BACKEND_URL}/workspace/sandbox/clear`, { method: "POST" });
+                    try {
+                      const res = await fetch(`${BACKEND_URL}/workspace`);
+                      const data = await res.json();
+                      setSandboxFiles(data.files ?? []);
+                    } catch { setSandboxFiles([]); }
+                  }}
+                  title="Clear all files in sandbox"
+                  className="text-[11px] px-2 py-0.5 rounded transition-colors"
+                  style={{ color: "var(--error, #e05c5c)", border: "1px solid rgba(224,92,92,0.35)", fontFamily: "var(--font-display)" }}
+                  onMouseEnter={e => { (e.currentTarget as HTMLElement).style.background = "rgba(224,92,92,0.1)"; }}
+                  onMouseLeave={e => { (e.currentTarget as HTMLElement).style.background = "transparent"; }}
+                >
+                  Clear
+                </button>
                 <button
                   onClick={handleSandboxPull}
                   title="Pull latest files from sandbox to local"
