@@ -10,7 +10,7 @@ from fastapi import APIRouter
 
 from routes.deps import AgentDep
 from schemas import AttachmentItem, ChatRequest, ResumeRequest, ThreadHistoryResponse, TimeTravelRequest
-from streaming import sse_response, stream_agent_events
+from services.streaming import sse_response, stream_agent_events
 
 router = APIRouter()
 

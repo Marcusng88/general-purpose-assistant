@@ -7,23 +7,23 @@ from fastapi.middleware.cors import CORSMiddleware
 from langgraph.checkpoint.memory import MemorySaver
 
 from config import get_settings
-from routes import router
 
 settings = get_settings()
 
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
-    from agent import build_agent, backend, USING_SANDBOX, SANDBOX_HOME
-    from scheduler import start_scheduler, stop_scheduler
+    from agents.agent import build_agent, DAYTONA_BACKEND, USING_SANDBOX, SANDBOX_HOME
+    from services.scheduler_manager import start_scheduler, stop_scheduler, get_service
     checkpointer = MemorySaver()
     agent = build_agent(checkpointer)
     app.state.agent = agent
-    app.state.backend = backend
+    # Workspace routes use the raw Daytona backend (or None in local mode)
+    app.state.backend = DAYTONA_BACKEND
     app.state.using_sandbox = USING_SANDBOX
     app.state.sandbox_home = SANDBOX_HOME
-    await start_scheduler(agent, backend=backend, sandbox_home=SANDBOX_HOME)
-    from scheduler import get_service
+    # cron/schedule.md is now always local — pass no backend to scheduler
+    await start_scheduler(agent, backend=None, sandbox_home=None)
     app.state.scheduler = get_service()
     yield
     await stop_scheduler()
@@ -39,4 +39,5 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
+from routes import router
 app.include_router(router)

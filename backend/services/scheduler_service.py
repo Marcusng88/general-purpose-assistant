@@ -15,7 +15,7 @@ from typing import Any
 
 log = logging.getLogger(__name__)
 
-WORKSPACE = Path(__file__).parent / "workspace"
+WORKSPACE = Path(__file__).parent.parent / "workspace"
 HEARTBEAT_CONFIG_PATH = WORKSPACE / "core" / "HEARTBEAT.md"
 CRON_SCHEDULE_PATH = WORKSPACE / "cron" / "schedule.md"
 
@@ -526,7 +526,7 @@ class SchedulerService:
 
     async def _broadcast(self, msg: dict) -> None:
         try:
-            from notifications import broadcast
+            from services.notifications import broadcast
             await broadcast(msg)
         except Exception as exc:
             log.debug("[scheduler_service] Broadcast failed: %s", exc)

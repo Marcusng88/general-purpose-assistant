@@ -7,7 +7,7 @@ from typing import AsyncGenerator
 
 from fastapi.responses import StreamingResponse
 
-from subagents import SUBAGENT_NAMES
+from agents.subagents import SUBAGENT_NAMES
 
 
 # ── Artifact stream parser ─────────────────────────────────────────────────────

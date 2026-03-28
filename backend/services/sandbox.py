@@ -1,14 +1,19 @@
 """Backend / sandbox initialisation.
 
-Selects between a remote Daytona sandbox and a local FilesystemBackend
-depending on whether DAYTONA_API_KEY is set.
+Selects between a remote Daytona sandbox (CompositeBackend) and a local
+FilesystemBackend depending on whether DAYTONA_API_KEY is set.
+
+In Daytona mode a CompositeBackend is used:
+  - Memory/config directories (/core/, /memory/, /tasks/, …) → local FilesystemBackend
+  - All other paths (code, created files)                    → DaytonaSandbox
 
 Exports
 -------
-backend          — the active backend (DaytonaSandbox or FilesystemBackend)
+backend          — CompositeBackend (Daytona) or FilesystemBackend (local)
+DAYTONA_BACKEND  — raw DaytonaSandbox instance (None in local mode)
 LOCAL_WORKSPACE  — absolute Path to backend/workspace/
-MEMORY_SOURCES   — list of paths for MemoryMiddleware to load
-SKILLS_DIR       — path to the skills directory (sandbox or local)
+MEMORY_SOURCES   — virtual paths for MemoryMiddleware
+SKILLS_DIR       — virtual path to skills directory
 USING_SANDBOX    — True when Daytona is active
 SANDBOX_HOME     — agent CWD inside the sandbox (None in local mode)
 """
@@ -16,11 +21,19 @@ SANDBOX_HOME     — agent CWD inside the sandbox (None in local mode)
 import base64
 from pathlib import Path
 
+from deepagents.backends import CompositeBackend
+from deepagents.backends.filesystem import FilesystemBackend
 from config import get_settings
 
 settings = get_settings()
 
-LOCAL_WORKSPACE = Path(__file__).parent / "workspace"
+LOCAL_WORKSPACE = Path(__file__).parent.parent / "workspace"
+
+# Directories whose files live on local disk (memory, config, skills)
+_LOCAL_DIRS = [
+    "core", "memory", "tasks", "planning",
+    "reflection", "knowledge", "cron", "state", "skills",
+]
 
 # ── Daytona sandbox ────────────────────────────────────────────────────────────
 
@@ -83,28 +96,59 @@ if settings.daytona_api_key:
 
     print(f"[sandbox] home={_home!r}  workspace={_workspace!r}")
 
-    backend     = _EnvAwareDaytonaSandbox(sandbox=_raw_sandbox)
+    # ── CompositeBackend ───────────────────────────────────────────────────────
+    # Memory/config dirs → local FilesystemBackend (each rooted at its own subdir
+    # so that the stripped prefix resolves correctly, e.g.:
+    #   virtual path  /core/AGENTS.md
+    #   strip prefix  /core/           → AGENTS.md
+    #   FilesystemBackend root_dir=…/workspace/core/ → …/workspace/core/AGENTS.md ✓
+
+    _daytona_backend = _EnvAwareDaytonaSandbox(sandbox=_raw_sandbox)
     RAW_SANDBOX = _raw_sandbox  # exposed for utility scripts (e.g. reset_sandbox.py)
 
+    _local_routes: dict[str, FilesystemBackend] = {
+        f"/{d}/": FilesystemBackend(
+            root_dir=str(LOCAL_WORKSPACE / d), virtual_mode=True
+        )
+        for d in _LOCAL_DIRS
+    }
+
+    backend = CompositeBackend(
+        default=_daytona_backend,
+        routes=_local_routes,
+    )
+
+    DAYTONA_BACKEND = _daytona_backend
+
     MEMORY_SOURCES = [
-        f"{_workspace}/core/AGENTS.md",
-        f"{_workspace}/core/SOUL.md",
-        f"{_workspace}/core/IDENTITY.md",
-        f"{_workspace}/core/USER.md",
-        f"{_workspace}/core/HEARTBEAT.md",
-        f"{_workspace}/core/CRON.md",
+        "/core/AGENTS.md",
+        "/core/SOUL.md",
+        "/core/IDENTITY.md",
+        "/core/USER.md",
+        "/core/HEARTBEAT.md",
+        "/core/CRON.md",
     ]
-    SKILLS_DIR     = f"{_workspace}/skills/"
-    USING_SANDBOX  = True
-    SANDBOX_HOME   = _workspace
+    SKILLS_DIR    = "/skills/"
+    USING_SANDBOX = True
+    SANDBOX_HOME  = _workspace
+
+    def clear_sandbox_files() -> dict:
+        """Remove all files/directories from the Daytona sandbox workspace."""
+        try:
+            result = _raw_sandbox.process.exec(
+                f"cd {_workspace} && rm -rf * 2>&1; echo CLEARED"
+            )
+            return {"cleared": True, "output": (result.result or "").strip()}
+        except Exception as exc:
+            return {"cleared": False, "error": str(exc)}
 
 # ── Local filesystem fallback ─────────────────────────────────────────────────
 
 else:
-    from deepagents.backends.filesystem import FilesystemBackend
-
-    backend       = FilesystemBackend(root_dir=str(LOCAL_WORKSPACE), virtual_mode=False)
-    MEMORY_SOURCES = [
+    backend         = FilesystemBackend(root_dir=str(LOCAL_WORKSPACE), virtual_mode=True)
+    DAYTONA_BACKEND = None
+    RAW_SANDBOX     = None
+    MEMORY_SOURCES  = [
         "core/AGENTS.md",
         "core/SOUL.md",
         "core/IDENTITY.md",
@@ -115,3 +159,7 @@ else:
     SKILLS_DIR     = "skills/"
     USING_SANDBOX  = False
     SANDBOX_HOME   = None
+
+    def clear_sandbox_files() -> dict:
+        """No-op in local mode."""
+        return {"cleared": False, "error": "Not in sandbox mode"}

@@ -6,7 +6,7 @@ Multiple instances can be invoked in parallel for independent subtasks.
 """
 
 from config import get_settings
-from sandbox import SKILLS_DIR, USING_SANDBOX
+from services.sandbox import SKILLS_DIR, USING_SANDBOX
 from tools import web_search
 
 _settings = get_settings()
@@ -34,5 +34,5 @@ agent = {
     "skills": [SKILLS_DIR],
 }
 
-# Used by streaming.py to identify subagent tool events
+# Used by services/streaming.py to identify subagent tool events
 SUBAGENT_NAMES: set[str] = {agent["name"]}

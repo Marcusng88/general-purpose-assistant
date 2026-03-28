@@ -1,4 +1,4 @@
-"""Thin shim — delegates to SchedulerService."""
+"""Scheduler manager — thin shim that delegates lifecycle to SchedulerService."""
 
 from typing import Any
 
@@ -9,7 +9,7 @@ async def start_scheduler(
     agent: Any, backend: Any = None, sandbox_home: str | None = None
 ) -> None:
     global _service
-    from scheduler_service import SchedulerService
+    from services.scheduler_service import SchedulerService
 
     _service = SchedulerService(agent, backend, sandbox_home)
     await _service.start()

@@ -33,6 +33,12 @@ def _is_excluded(parts: tuple[str, ...]) -> bool:
     return False
 
 
+def _is_local_path(path: str) -> bool:
+    """True if this path belongs to a memory/config directory (always stored locally)."""
+    parts = PurePosixPath(path.lstrip("/")).parts
+    return bool(parts) and parts[0] in _EXCLUDED_DIRS
+
+
 @router.get("")
 async def list_workspace_files(sb: SandboxDep) -> dict:
     """List all files in the sandbox's PC directory (or local workspace in non-sandbox mode)."""
@@ -67,24 +73,10 @@ async def list_workspace_files(sb: SandboxDep) -> dict:
 
 @router.get("/config")
 async def list_config_files(sb: SandboxDep) -> dict:
-    """List all markdown (.md) files in the agent's workspace (config / memory files)."""
-    if sb.using_sandbox and sb.backend is not None and sb.sandbox_home:
-        try:
-            file_infos = await asyncio.to_thread(sb.backend.glob_info, "**/*.md", sb.sandbox_home)
-        except Exception:
-            return {"files": []}
-        files = []
-        for fi in file_infos:
-            if fi.get("is_dir"):
-                continue
-            full_path: str = fi["path"]
-            rel = full_path.removeprefix(sb.sandbox_home).lstrip("/")
-            if not rel:
-                continue
-            parts = PurePosixPath(rel).parts
-            files.append({"path": rel, "name": parts[-1]})
-        return {"files": sorted(files, key=lambda f: f["path"])}
+    """List all markdown (.md) files in the agent's local workspace (memory/config files).
 
+    Memory files are always stored on the local filesystem regardless of sandbox mode.
+    """
     files = []
     if WORKSPACE.exists():
         for path in sorted(WORKSPACE.rglob("*.md")):
@@ -95,94 +87,104 @@ async def list_config_files(sb: SandboxDep) -> dict:
     return {"files": files}
 
 
+@router.post("/sandbox/clear")
+async def clear_sandbox(sb: SandboxDep) -> dict:
+    """Remove all files from the Daytona sandbox workspace (non-memory files)."""
+    if not sb.using_sandbox:
+        raise HTTPException(status_code=400, detail="Not in sandbox mode")
+    from services.sandbox import clear_sandbox_files
+    return await asyncio.to_thread(clear_sandbox_files)
+
+
 @router.get("/content")
 async def get_workspace_file(sb: SandboxDep, path: str = Query(...)) -> Response:
-    """Return the raw bytes of a workspace file by relative path."""
-    if sb.using_sandbox and sb.backend is not None and sb.sandbox_home:
-        full_path = path if path.startswith("/") else f"{sb.sandbox_home}/{path}"
+    """Return the raw bytes of a workspace file by relative path.
+
+    Memory/config paths (core/, memory/, tasks/, …) are always read from the
+    local filesystem.  Other paths are read from the Daytona sandbox when active.
+    """
+    # Memory dirs are always local
+    if _is_local_path(path) or not (sb.using_sandbox and sb.backend is not None and sb.sandbox_home):
         try:
-            results = await asyncio.to_thread(sb.backend.download_files, [full_path])
+            target = (WORKSPACE / path.lstrip("/")).resolve()
+            target.relative_to(WORKSPACE.resolve())
         except Exception:
-            raise HTTPException(status_code=500, detail="Sandbox download failed")
-        if not results or results[0].content is None:
-            raise HTTPException(status_code=404, detail="File not found in sandbox")
-        content = results[0].content
-        mime, _ = mimetypes.guess_type(path)
+            raise HTTPException(status_code=400, detail="Invalid path")
+        if not target.exists() or not target.is_file():
+            raise HTTPException(status_code=404, detail="File not found")
+        content = target.read_bytes()
+        mime, _ = mimetypes.guess_type(str(target))
         return Response(content=content, media_type=mime or "application/octet-stream")
 
+    full_path = path if path.startswith("/") else f"{sb.sandbox_home}/{path}"
     try:
-        target = (WORKSPACE / path).resolve()
-        target.relative_to(WORKSPACE.resolve())
+        results = await asyncio.to_thread(sb.backend.download_files, [full_path])
     except Exception:
-        raise HTTPException(status_code=400, detail="Invalid path")
-    if not target.exists() or not target.is_file():
-        raise HTTPException(status_code=404, detail="File not found")
-    content = target.read_bytes()
-    mime, _ = mimetypes.guess_type(str(target))
+        raise HTTPException(status_code=500, detail="Sandbox download failed")
+    if not results or results[0].content is None:
+        raise HTTPException(status_code=404, detail="File not found in sandbox")
+    content = results[0].content
+    mime, _ = mimetypes.guess_type(path)
     return Response(content=content, media_type=mime or "application/octet-stream")
 
 
 @router.put("/content")
 async def update_workspace_file(request: Request, sb: SandboxDep, path: str = Query(...)) -> dict:
-    """Overwrite the content of a workspace file by relative path."""
+    """Overwrite the content of a workspace file by relative path.
+
+    Memory/config paths are always written to the local filesystem.
+    Other paths are written to the Daytona sandbox when active.
+    """
     body = await request.body()
 
-    if sb.using_sandbox and sb.backend is not None and sb.sandbox_home:
-        full_path = path if path.startswith("/") else f"{sb.sandbox_home}/{path}"
+    # Memory dirs are always local
+    if _is_local_path(path) or not (sb.using_sandbox and sb.backend is not None and sb.sandbox_home):
         try:
-            await asyncio.to_thread(sb.backend.upload_files, [(full_path, body)])
-        except Exception as exc:
-            raise HTTPException(status_code=500, detail=f"Sandbox upload failed: {exc}")
-        # Mirror config and skills edits to local workspace (only for relative sandbox_home paths)
-        if not path.startswith("/"):
-            filename = path.split("/")[-1]
-            if filename in _MIRROR_FILENAMES or path.startswith("skills/"):
-                local_path = WORKSPACE / path
-                local_path.parent.mkdir(parents=True, exist_ok=True)
-                local_path.write_bytes(body)
+            target = (WORKSPACE / path.lstrip("/")).resolve()
+            target.relative_to(WORKSPACE.resolve())
+        except Exception:
+            raise HTTPException(status_code=400, detail="Invalid path")
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_bytes(body)
         return {"saved": path}
 
+    full_path = path if path.startswith("/") else f"{sb.sandbox_home}/{path}"
     try:
-        target = (WORKSPACE / path).resolve()
-        target.relative_to(WORKSPACE.resolve())
-    except Exception:
-        raise HTTPException(status_code=400, detail="Invalid path")
-    if not target.exists() or not target.is_file():
-        raise HTTPException(status_code=404, detail="File not found")
-    target.write_bytes(body)
+        await asyncio.to_thread(sb.backend.upload_files, [(full_path, body)])
+    except Exception as exc:
+        raise HTTPException(status_code=500, detail=f"Sandbox upload failed: {exc}")
     return {"saved": path}
 
 
 @router.delete("/content")
 async def delete_workspace_file(sb: SandboxDep, path: str = Query(...)) -> dict:
-    """Delete a workspace file by relative path."""
-    if sb.using_sandbox and sb.backend is not None and sb.sandbox_home:
-        full_path = path if path.startswith("/") else f"{sb.sandbox_home}/{path}"
+    """Delete a workspace file by relative path.
+
+    Memory/config paths are deleted from local disk; other paths from the sandbox.
+    """
+    # Memory dirs are always local
+    if _is_local_path(path) or not (sb.using_sandbox and sb.backend is not None and sb.sandbox_home):
         try:
-            raw_sandbox = getattr(sb.backend, "_sandbox", None)
-            if raw_sandbox is not None:
-                await asyncio.to_thread(raw_sandbox.fs.delete_file, full_path)
-            else:
-                raise HTTPException(status_code=500, detail="Cannot delete: sandbox not accessible")
-        except HTTPException:
-            raise
-        except Exception as exc:
-            raise HTTPException(status_code=500, detail=f"Sandbox delete failed: {exc}")
-        # Mirror deletion of skills/** to local workspace
-        if not path.startswith("/") and path.startswith("skills/"):
-            local_path = WORKSPACE / path
-            if local_path.exists():
-                local_path.unlink()
+            target = (WORKSPACE / path.lstrip("/")).resolve()
+            target.relative_to(WORKSPACE.resolve())
+        except Exception:
+            raise HTTPException(status_code=400, detail="Invalid path")
+        if not target.exists() or not target.is_file():
+            raise HTTPException(status_code=404, detail="File not found")
+        target.unlink()
         return {"deleted": path}
 
+    full_path = path if path.startswith("/") else f"{sb.sandbox_home}/{path}"
     try:
-        target = (WORKSPACE / path).resolve()
-        target.relative_to(WORKSPACE.resolve())
-    except Exception:
-        raise HTTPException(status_code=400, detail="Invalid path")
-    if not target.exists() or not target.is_file():
-        raise HTTPException(status_code=404, detail="File not found")
-    target.unlink()
+        raw_sandbox = getattr(sb.backend, "_sandbox", None)
+        if raw_sandbox is not None:
+            await asyncio.to_thread(raw_sandbox.fs.delete_file, full_path)
+        else:
+            raise HTTPException(status_code=500, detail="Cannot delete: sandbox not accessible")
+    except HTTPException:
+        raise
+    except Exception as exc:
+        raise HTTPException(status_code=500, detail=f"Sandbox delete failed: {exc}")
     return {"deleted": path}
 
 
@@ -220,6 +222,5 @@ async def upload_workspace_files(
 
 @router.post("/sync")
 async def sync_workspace_from_sandbox() -> dict:
-    """Manually pull the latest skills + memory files from the sandbox to local disk."""
-    from agent import sync_memory_from_sandbox as _sync
-    return await _sync()
+    """No-op: memory files are always local with the CompositeBackend architecture."""
+    return {"sandbox": False, "message": "Memory files are stored locally — no sync needed."}

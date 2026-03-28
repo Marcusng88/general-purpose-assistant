@@ -6,7 +6,7 @@ from typing import AsyncGenerator
 
 from fastapi import APIRouter
 
-from streaming import sse_response
+from services.streaming import sse_response
 
 router = APIRouter(prefix="/notifications")
 
@@ -19,7 +19,7 @@ async def notifications_stream() -> None:
     EventSource and displays them as dismissable banners.
     Keepalive comments are sent every 25 s to prevent proxy timeouts.
     """
-    from notifications import subscribe, unsubscribe
+    from services.notifications import subscribe, unsubscribe
 
     q = subscribe()
 

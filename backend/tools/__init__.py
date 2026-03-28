@@ -6,7 +6,7 @@ from langchain_core.tools import tool
 
 from config import get_settings
 
-ROOT = Path(__file__).parent / "workspace"
+ROOT = Path(__file__).parent.parent / "workspace"
 
 
 @tool
