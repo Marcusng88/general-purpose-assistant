@@ -58,7 +58,7 @@ async def list_workspace_files(sb: SandboxDep) -> dict:
             if abs_path.startswith(workspace_prefix) or abs_path == sb.sandbox_home:
                 continue
             name = PurePosixPath(abs_path).name
-            if not name:
+            if not name or name.endswith(".md") or name.startswith("."):
                 continue
             files.append({"path": abs_path, "name": name})
         return {"files": sorted(files, key=lambda f: f["path"])}

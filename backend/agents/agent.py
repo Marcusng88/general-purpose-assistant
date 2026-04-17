@@ -82,5 +82,5 @@ def build_agent(checkpointer):
         skills=[SKILLS_DIR],
         backend=backend,
         store=store,
-        checkpointer=checkpointer,
+        # checkpointer=True,
     )

@@ -414,10 +414,31 @@ class SchedulerService:
             return None
 
         config = {"configurable": {"thread_id": thread_id}, "recursion_limit": 10000}
-        result = await self._agent.ainvoke(
-            {"messages": [{"role": "user", "content": prompt}]},
-            config,
-        )
+        _TRANSIENT = ("500", "503", "INTERNAL", "UNAVAILABLE", "rate limit", "quota")
+        _BACKOFFS = [5, 15]  # seconds between retries
+
+        last_exc: Exception | None = None
+        for attempt in range(3):
+            try:
+                result = await self._agent.ainvoke(
+                    {"messages": [{"role": "user", "content": prompt}]},
+                    config,
+                )
+                break  # success
+            except Exception as exc:
+                err_str = str(exc)
+                if not any(t in err_str for t in _TRANSIENT):
+                    raise  # non-transient error — fail immediately
+                last_exc = exc
+                if attempt < len(_BACKOFFS):
+                    wait = _BACKOFFS[attempt]
+                    log.warning(
+                        "[scheduler_service] Job %s attempt %d failed (transient), retrying in %ds: %s",
+                        source, attempt + 1, wait, err_str,
+                    )
+                    await asyncio.sleep(wait)
+        else:
+            raise last_exc  # all 3 attempts exhausted
         messages = result.get("messages", []) if isinstance(result, dict) else []
         last_ai = next(
             (m for m in reversed(messages) if getattr(m, "type", "") == "ai"), None

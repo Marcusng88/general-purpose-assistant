@@ -19,4 +19,5 @@ dependencies = [
     "langgraph-checkpoint-sqlite>=2.0.0",
     "aiosqlite>=0.22.1",
     "apscheduler>=3.11.2",
+    "langgraph-cli[inmem]>=0.4.19",
 ]
