@@ -1,6 +1,6 @@
 # General Purpose Assistant
 
-Full-stack autonomous assistant with a streaming chat UI, tool usage, scheduler automation, and persistent workspace memory.
+Ai assistant with a streaming chat UI, tool usage, scheduler automation, and persistent workspace memory. For experimental and educational purpose.
 
 ## What This Project Includes
 
