@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import Cloud from '../portfolio/Cloud';
 import { browser, chat, checkpoint, clearChat, request, reset, restore, start, threadKey } from "../portfolio/runtime";
 import SchedulerPanel from "./SchedulerPanel";
 import MessageBubble, {
@@ -1132,6 +1133,7 @@ export default function ChatInterface() {
           Live search, external research, code execution and remote tools require the private setup.
           <br/><a href="/apache.txt" target="_blank" rel="noreferrer">Model and Transformers.js license</a> · <a href="/onnx.txt" target="_blank" rel="noreferrer">ONNX license</a></div>
         </details>
+        <Cloud/>
         <button onClick={reset}>Reset</button>
       </div>}
 

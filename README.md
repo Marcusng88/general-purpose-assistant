@@ -13,6 +13,19 @@ Nexus combines streaming chat, checkpoint history, a file workspace and schedule
 
 </details>
 
+## Optional cloud storage
+
+Choose **Cloud** and **Enable cloud saves** to create a private copy on Neon Postgres. Save message history, text files and scheduled jobs. Model inference and job execution stay in the open browser tab. A cloud copy does not run jobs remotely.
+
+The browser encrypts the copy before upload and keeps the key in this browser profile. **Restore** replaces local work. **Delete cloud copy** stops syncing and removes the server copy. Local reset and disconnect are separate actions. Clearing site data loses the key. Each copy is limited to 260 KB and expires seven days after the last save. If the connection fails, the app still works locally. See [setup and tests](neon/README.md).
+
+<details>
+<summary>View the cloud save and restore controls</summary>
+
+![Cloud storage dialog after saving to Neon](docs/neon-workspace.png)
+
+</details>
+
 ## Try the browser workflow
 
 1. Open **Sandbox**, select `notes.txt`, edit the text, save and reload. **Pull** refreshes this browser’s file list. You can also upload, download and remove text files.
@@ -34,7 +47,7 @@ The clean Chrome check on the public URL covered file editing, timed reminders, 
 
 - **Model.** [SmolLM2-135M-Instruct](https://huggingface.co/HuggingFaceTB/SmolLM2-135M-Instruct) (Apache 2.0), revision `12fd25f77366fa6b3b4b768ec3050bf629380bac`. Transformers.js 3.8.1 runs 8-bit ONNX weights on one WebAssembly CPU thread. First AI use downloads about 162 MB from the app origin. The build verifies the model SHA-256 and splits it into 33 cacheable parts. Reminders need no model.
 - **Quality.** Use short English prompts. This small model can miss instructions, invent claims or repeat itself. It cannot verify facts or operate tools. Maximum 1,200 characters with text attachments, 320 per scheduled prompt and 80 new tokens per answer. Chat includes up to two preceding messages. Scheduled prompts run independently. Create jobs through Scheduler.
-- **Storage.** Local storage belongs to this site and browser profile. Anyone sharing the profile can see it. Up to 10 checkpoints with 40 messages each, 12 text files (32 KB per upload), 20 jobs and 10 recent runs per job. Clearing site data erases them. Prompts, file contents and jobs stay on the device.
+- **Storage.** Local storage belongs to this site and browser profile. Anyone sharing the profile can see it. Up to 10 checkpoints with 40 messages each, 12 text files (32 KB per upload), 20 jobs and 10 recent runs per job. Clearing site data erases them. By default, prompts, file contents and jobs stay on the device.
 - **Timing.** One tab owns the queue. Background throttling and sleep can delay runs. No execution or alerts while closed. Overdue jobs run once on return. Interrupted or failed AI jobs retry once after six seconds. Use **Run now** to retry manually. Heartbeat uses local active hours. Cron uses the specified time zone and Sunday as weekday 0. **Reload** imports new IDs from the narrow `cron/schedule.md` format shown below.
 - **Resources.** Use a recent browser with Web Locks, WebAssembly SIMD, storage enabled and several hundred MB of free memory. Cache eviction can require another download. Reopening the public site offline is not guaranteed. Vercel Hobby quotas apply to builds and bandwidth. No inference API billing.
 

@@ -25,7 +25,7 @@ function read<T>(key: string, fallback: T): T {
   return data ? JSON.parse(data) : fallback
 }
 function write(key: string, value: unknown) {
-  try { localStorage.setItem(prefix + key, JSON.stringify(value)) }
+  try { localStorage.setItem(prefix + key, JSON.stringify(value)); window.dispatchEvent(new Event("workspace-change")) }
   catch { throw Error('Browser storage full. Clear some workspace files or reset.') }
 }
 export function restore(id?: string) {
@@ -42,6 +42,7 @@ export function checkpoint(messages: Message[]) {
 export function clearChat() {
   localStorage.removeItem(prefix + 'history')
   localStorage.removeItem(threadKey)
+  window.dispatchEvent(new Event("workspace-change"))
 }
 export function reset() {
   if (!confirm('Clear chat, files, jobs and run history in this browser? Cached model files may remain.')) return
