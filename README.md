@@ -4,6 +4,15 @@
 
 Nexus combines streaming chat, checkpoint history, a file workspace and scheduled jobs. The browser build uses the original Next.js pages, React components and styling. It runs a small text model on the visitor’s CPU. The private installation retains FastAPI, DeepAgents, LangGraph and the original provider integrations.
 
+[![Nexus lists a reading reminder and a recurring AI task alongside the chat workspace.](docs/screenshots/scheduler.png)](https://general-purpose-assistant.vercel.app/)
+
+<details>
+<summary>View the weekly AI prompt settings</summary>
+
+![A weekly prompt asks for reading group questions every Monday at 9 am in Kuala Lumpur.](docs/screenshots/weekly-prompt.png)
+
+</details>
+
 ## Try the browser workflow
 
 1. Open **Sandbox**, select `notes.txt`, edit the text, save and reload. **Pull** refreshes this browser’s file list. You can also upload, download and remove text files.
