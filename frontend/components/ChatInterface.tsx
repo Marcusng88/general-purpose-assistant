@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import Cloud from '../portfolio/Cloud';
+import Cloud, {Workspace} from '../portfolio/Cloud';
 import { browser, chat, checkpoint, clearChat, request, reset, restore, start, threadKey } from "../portfolio/runtime";
 import SchedulerPanel from "./SchedulerPanel";
 import MessageBubble, {
@@ -17,6 +17,8 @@ import { okaidia } from "react-syntax-highlighter/dist/esm/styles/prism";
 
 const BACKEND_URL = "/api";
 const THREAD_KEY = threadKey;
+import { workspace } from "../portfolio/cloudData";
+const threadStore = () => browser ? workspace : window.localStorage;
 const SUBAGENT_NAMES = new Set(["research_agent", "code_agent", "writing_agent"]);
 
 const EXT_TO_LANG: Record<string, string> = {
@@ -104,6 +106,10 @@ const SYNTAX_CODE_PROPS = { style: { fontFamily: "var(--font-mono)" } };
 /* ── Component ──────────────────────────────────────────────── */
 
 export default function ChatInterface() {
+  return browser ? <Workspace><Content /></Workspace> : <Content />
+}
+
+function Content() {
   /* ── state ── */
   const [messages, setMessages] = useState<Message[]>([]);
   const [input, setInput] = useState("");
@@ -152,14 +158,14 @@ export default function ChatInterface() {
   /* ── bootstrap: restore thread from localStorage ── */
   useEffect(() => {
     if (browser) return;
-    const saved = localStorage.getItem(THREAD_KEY);
+    const saved = threadStore().getItem(THREAD_KEY);
     if (saved) setThreadId(saved);
   }, []);
 
   /* ── keep threadId ref + localStorage in sync ── */
   useEffect(() => {
     threadIdRef.current = threadId;
-    if (threadId) localStorage.setItem(THREAD_KEY, threadId);
+    if (threadId) threadStore().setItem(THREAD_KEY, threadId);
   }, [threadId]);
 
   /* ── persistent SSE channel for heartbeat / cron push notifications ── */
@@ -197,12 +203,12 @@ export default function ChatInterface() {
       let stop: (() => void) | undefined;
       navigator.locks.request("nexus.queue", async () => {
         if (disposed) return;
-        setThreadId(localStorage.getItem(THREAD_KEY));
+        setThreadId(threadStore().getItem(THREAD_KEY));
         setMessages(restore());
         stop = start(event => receive({ data: JSON.stringify(event) }));
         setOwner(true);
         await new Promise<void>(resolve => { release = resolve; });
-      }).catch(() => setModelStatus("Enable browser storage to use Nexus."));
+      }).catch(() => setModelStatus("Unable to open this workspace."));
       return () => { disposed = true; stop?.(); release?.(); };
     }
     const es = new EventSource(`${BACKEND_URL}/notifications/stream`);
@@ -1051,7 +1057,7 @@ export default function ChatInterface() {
     setThreadHistory([]);
     messageQueueRef.current = [];
     setQueuedCount(0);
-    localStorage.removeItem(THREAD_KEY);
+    threadStore().removeItem(THREAD_KEY);
   };
 
   /* ── Render ─────────────────────────────────────────────────── */
@@ -1128,7 +1134,7 @@ export default function ChatInterface() {
         <span role="status">{modelStatus}</span>
         <details><summary>Browser limits</summary>
           <div>SmolLM2-135M runs here on one CPU thread. Use short English text. Answers can be wrong or cut off.
-          This browser saves chat, checkpoints, text files and jobs. Use Scheduler to manage tasks. Keep one tab open.
+          Neon saves encrypted chat, checkpoints, text files and jobs. Use Scheduler to manage tasks. Keep one tab open.
           Missed jobs run once on return. Failed or interrupted jobs retry once. Offline reload is not guaranteed.
           Live search, external research, code execution and remote tools require the private setup.
           <br/><a href="/apache.txt" target="_blank" rel="noreferrer">Model and Transformers.js license</a> · <a href="/onnx.txt" target="_blank" rel="noreferrer">ONNX license</a></div>
@@ -1212,7 +1218,7 @@ export default function ChatInterface() {
                 </button>
                 <button
                   onClick={handleSandboxPull}
-                  title={browser ? "Refresh this browser’s file list" : "Pull latest files from sandbox to local"}
+                  title={browser ? "Refresh workspace files" : "Pull latest files from sandbox to local"}
                   className="text-[11px] px-2 py-0.5 rounded transition-colors"
                   style={{ color: "var(--accent)", border: "1px solid rgba(232,151,58,0.35)", fontFamily: "var(--font-display)" }}
                   onMouseEnter={e => { (e.currentTarget as HTMLElement).style.background = "var(--accent-dim)"; }}

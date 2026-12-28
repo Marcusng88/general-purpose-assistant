@@ -1,3 +1,4 @@
+import {workspace,resetWorkspace} from "./cloudData"
 import { Cron } from 'croner'
 import type { Message } from '../components/MessageBubble'
 
@@ -21,12 +22,11 @@ const seed = () => [{
 }, {name:'notes.txt',path:'notes.txt',content:'Garden plan\nPlant basil in April. Water the tomatoes before breakfast.'}]
 
 function read<T>(key: string, fallback: T): T {
-  const data = localStorage.getItem(prefix + key)
+  const data = workspace.getItem(prefix + key)
   return data ? JSON.parse(data) : fallback
 }
 function write(key: string, value: unknown) {
-  try { localStorage.setItem(prefix + key, JSON.stringify(value)); window.dispatchEvent(new Event("workspace-change")) }
-  catch { throw Error('Browser storage full. Clear some workspace files or reset.') }
+  workspace.setItem(prefix + key, JSON.stringify(value))
 }
 export function restore(id?: string) {
   const history = read<Snapshot[]>('history', [])
@@ -40,17 +40,13 @@ export function checkpoint(messages: Message[]) {
   write('history', [{checkpointId:crypto.randomUUID(), createdAt:iso(), messages:recent}, ...history.slice(0,9)])
 }
 export function clearChat() {
-  localStorage.removeItem(prefix + 'history')
-  localStorage.removeItem(threadKey)
-  window.dispatchEvent(new Event("workspace-change"))
+  workspace.removeItem(prefix + 'history')
+  workspace.removeItem(threadKey)
 }
 export function reset() {
-  if (!confirm('Clear chat, files, jobs and run history in this browser? Cached model files may remain.')) return
+  if (!confirm('Clear chat, files, jobs and run history in this cloud workspace? Cached model files may remain.')) return
   worker?.terminate()
-  clearChat()
-  for (const key of ['jobs','files']) localStorage.removeItem(prefix + key)
-  localStorage.removeItem('assistant.v1')
-  location.reload()
+  void resetWorkspace()
 }
 
 let worker: Worker | undefined
@@ -115,7 +111,7 @@ export function chat(text: string, context: Message[], attachments: {content:str
       function emit(data: object) {
         controller.enqueue(encoder.encode('data: ' + JSON.stringify(data) + '\n\n'))
       }
-      const thread = localStorage.getItem(threadKey) || crypto.randomUUID()
+      const thread = workspace.getItem(threadKey) || crypto.randomUUID()
       emit({type:'thread_id', thread_id:thread})
       try {
         const prompt = [text, ...attachments.map(a => a.content)].join('\n')
