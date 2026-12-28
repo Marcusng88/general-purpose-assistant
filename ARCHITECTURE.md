@@ -59,7 +59,7 @@ A **streaming AI agent backend** built with FastAPI. The frontend connects via R
 │                     │
 │  ┌───────────────┐  │
 │  │  LangGraph    │  │
-│  │  MemorySaver  │  │   ← in-memory checkpointer
+│  │    SQLite     │  │   ← thread checkpoints on local disk
 │  │  (checkpoints)│  │   ← enables time-travel & HITL
 │  └───────────────┘  │
 └──────────┬──────────┘
@@ -119,7 +119,7 @@ schemas/health.py        → HealthResponse
 agents/agent.py          → build_agent() factory
   ├── Model              → ChatGoogleGenerativeAI (gemini-3-flash-preview)
   ├── MemoryMiddleware   → reads workspace/core/*.md → prepended as system context
-  ├── MemorySaver        → LangGraph in-memory checkpointer (time-travel, HITL)
+  ├── AsyncSqliteSaver   → LangGraph SQLite checkpointer (time-travel, HITL)
   ├── InMemoryStore      → agent key-value state
   ├── Skills             → loaded from workspace/skills/
   └── Subagents          → agents/subagents.py (parallel task workers)
@@ -149,7 +149,7 @@ services/notifications.py
 services/scheduler_service.py
   ├── APScheduler engine
   ├── Job types: cron, interval, oneshot, heartbeat
-  ├── In-memory: job dict + run history list
+  ├── SQLite job definitions and run history in backend/.local/schedule.db
   ├── Semaphores: 1 heartbeat, 3 cron (concurrency limits)
   ├── _execute_job() → agent.ainvoke(prompt) → broadcast result
   └── reload_from_file() → reads workspace/cron/schedule.md
@@ -207,7 +207,7 @@ services/streaming.py → stream_agent_events()
   │     → scans token stream for <artifact> / <svg>
   │     → emits artifact_* events inline
   │
-  ├── LangGraph saves checkpoint (MemorySaver)
+  ├── LangGraph saves checkpoint (AsyncSqliteSaver)
   │
   └── SSE events sent to frontend:
         thread_id → token → tool_start → tool_end
@@ -252,4 +252,4 @@ notifications.broadcast({type:"job_complete", job_id, result})
 | Data validation | Pydantic v2 |
 | Async I/O | asyncio, aiofiles, aiohttp |
 | Streaming | Server-Sent Events (SSE) |
-| Checkpointing | LangGraph MemorySaver (in-memory) |
+| Checkpointing | LangGraph AsyncSqliteSaver in backend/.local/threads.db |

@@ -3,10 +3,12 @@
 @tailwind utilities;
 
 :root {
+  --font-syne: "Syne Variable";
+  --font-outfit: "Outfit Variable";
+  --font-mono: "JetBrains Mono Variable", monospace;
   /* ── Fonts ── */
   --font-display: var(--font-syne, ui-sans-serif, system-ui, sans-serif);
   --font-body: var(--font-outfit, ui-sans-serif, system-ui, sans-serif);
-  --font-mono: var(--font-mono, ui-monospace, monospace);
 
   /* ── Colors ── */
   --bg: #07080B;
@@ -311,4 +313,22 @@ textarea::placeholder {
   color: var(--accent);
   border-color: rgba(232, 151, 58, 0.35);
   background: var(--accent-dim);
+}
+.browser-strip,.task-form,.queue-lock{font-size:13px;color:var(--text-secondary)}
+.browser-strip{display:flex;gap:14px;justify-content:flex-end;align-items:center;padding:5px 18px;border-bottom:1px solid var(--border);background:var(--surface)}
+.browser-strip>span{margin-right:auto;color:var(--teal)}
+.browser-strip summary,.browser-strip button,.browser-strip a{cursor:pointer;color:var(--accent)}
+.browser-strip details div{position:absolute;z-index:35;right:2vw;top:110px;width:min(380px,96vw);border-radius:12px;background:var(--surface-elevated);border:1px solid var(--border-bright);padding:16px}
+.queue-lock,.task-overlay{position:fixed;inset:0;display:grid;place-items:center;background:rgba(7,8,11,.95);z-index:100}
+.task-form{padding:20px;background:var(--surface);border:1px solid var(--border-bright);border-radius:14px;display:grid;gap:10px;width:min(400px,94vw);max-height:92dvh;overflow:auto}
+.task-form h2{font:700 18px var(--font-display);color:var(--accent)}
+.task-form :is(select,input,textarea){display:block;width:100%;border-radius:6px;background:var(--surface-elevated);border:1px solid var(--border-bright);padding:6px;color:var(--text)}
+.nexus-browser .cap-card:disabled{opacity:.55;cursor:not-allowed}
+@media(max-width:720px){
+.nexus-browser header{padding:9px 5px;flex-wrap:wrap;gap:4px}
+.nexus-browser header .btn-ghost{padding:5px;font-size:12px}
+.nexus-browser header>div:last-child{flex-wrap:wrap}
+.browser-strip{gap:8px;padding:5px 8px;font-size:11px}
+.nexus-browser aside{position:absolute;left:0;z-index:25;height:calc(100dvh - 105px);width:min(340px,100vw)}
+.nexus-browser .group button{opacity:1}
 }

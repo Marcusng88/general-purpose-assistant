@@ -214,6 +214,10 @@ __marimo__/
 .langgraph_api/
 
 .next/
+.nexus-build-*/
+frontend/browser-dist/
+.vercel/
+.env.local
 node_modules/
 
 # Workspace runtime state (workspace-template/ is the clean quickstart copy)

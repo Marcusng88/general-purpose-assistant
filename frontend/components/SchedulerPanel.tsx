@@ -2,6 +2,9 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 
+import { browser, request, complete, removeJob, type Job } from "../portfolio/runtime";
+import TaskForm from "./TaskForm";
+
 const BACKEND_URL = "/api";
 
 /* ── Types ── */
@@ -15,7 +18,7 @@ type TriggerConfig = {
   run_at?: string;
 };
 
-type SchedulerJob = {
+type SchedulerJob = Partial<Omit<Job, "trigger_config">> & {
   id: string;
   name: string;
   type: string;
@@ -133,6 +136,7 @@ function RunRow({ run }: { run: RunRecord }) {
     >
       <span style={{ color: statusColor, flexShrink: 0, fontWeight: 700 }}>{icon}</span>
       <span style={{ color: "var(--text-secondary)" }}>{formatDateTime(run.started_at)}</span>
+      {browser && run.output && <span className="flex-1 whitespace-pre-wrap break-words min-w-0">{run.output}</span>}
       {run.error && (
         <span
           className="flex-1 truncate"
@@ -163,12 +167,12 @@ function JobRow({
   const [runs, setRuns] = useState<RunRecord[]>([]);
   const [loadingRuns, setLoadingRuns] = useState(false);
 
-  const isRunning = runningJobs.has(job.id);
+  const isRunning = browser ? job.status === "Running" : runningJobs.has(job.id);
 
   const loadRuns = useCallback(async () => {
     setLoadingRuns(true);
     try {
-      const r = await fetch(`${BACKEND_URL}/scheduler/jobs/${job.id}/runs?limit=10`);
+      const r = await request(`${BACKEND_URL}/scheduler/jobs/${job.id}/runs?limit=10`);
       const d = await r.json();
       setRuns(d.runs ?? []);
     } catch {
@@ -178,6 +182,7 @@ function JobRow({
     }
   }, [job.id]);
 
+  useEffect(() => { if (browser && expanded) void loadRuns(); }, [expanded, job.status, loadRuns]);
   const handleExpand = () => {
     const next = !expanded;
     setExpanded(next);
@@ -205,7 +210,7 @@ function JobRow({
             {job.name || job.id}
           </span>
           <span className="text-[11px] truncate" style={{ color: "var(--text-muted)" }}>
-            {describeJob(job)}
+            {browser && <>{job.status} · </>}{describeJob(job)}
             {nextTime && <> · {nextTime}</>}
           </span>
         </div>
@@ -259,6 +264,7 @@ function JobRow({
         </span>
       </div>
 
+      {browser && job.status === "Due" && <button className="btn-ghost" onClick={() => complete(job.id)}>Complete</button>}
       {/* Expanded run history */}
       {expanded && (
         <div
@@ -282,6 +288,11 @@ function JobRow({
               ↺
             </button>
           </div>
+          {browser && <div className="px-3 py-2 text-xs break-words">
+            <p>{job.prompt}</p>
+            <TaskForm job={job as Job} />
+            <button className="btn-ghost" onClick={() => removeJob(job.id)}>Remove</button>
+          </div>}
           {loadingRuns ? (
             <p className="px-3 py-2 text-xs" style={{ color: "var(--text-muted)" }}>Loading…</p>
           ) : runs.length === 0 ? (
@@ -312,7 +323,7 @@ export default function SchedulerPanel({
 
   const fetchJobs = useCallback(async () => {
     try {
-      const r = await fetch(`${BACKEND_URL}/scheduler/jobs`);
+      const r = await request(`${BACKEND_URL}/scheduler/jobs`);
       const d = await r.json();
       setJobs(d.jobs ?? []);
     } catch {
@@ -339,7 +350,7 @@ export default function SchedulerPanel({
   const handleToggle = async (jobId: string, currentEnabled: number) => {
     const nextEnabled = currentEnabled ? 0 : 1;
     try {
-      await fetch(`${BACKEND_URL}/scheduler/jobs/${jobId}`, {
+      await request(`${BACKEND_URL}/scheduler/jobs/${jobId}`, {
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ enabled: nextEnabled }),
@@ -353,7 +364,7 @@ export default function SchedulerPanel({
   const handleRunNow = async (jobId: string) => {
     setRunningJobs((prev) => new Set(prev).add(jobId));
     try {
-      await fetch(`${BACKEND_URL}/scheduler/jobs/${jobId}/run`, { method: "POST" });
+      await request(`${BACKEND_URL}/scheduler/jobs/${jobId}/run`, { method: "POST" });
       // Remove running indicator after a short delay (SSE will update properly)
       setTimeout(() => {
         setRunningJobs((prev) => {
@@ -375,7 +386,8 @@ export default function SchedulerPanel({
   const handleReload = async () => {
     setReloading(true);
     try {
-      await fetch(`${BACKEND_URL}/scheduler/reload`, { method: "POST" });
+      if (browser && !confirm("Enable new AI schedules from Sandbox / cron/schedule.md? They run on this device while the tab is open.")) return;
+      await request(`${BACKEND_URL}/scheduler/reload`, { method: "POST" });
       await fetchJobs();
     } catch {
       /* ignore */
@@ -428,6 +440,9 @@ export default function SchedulerPanel({
         </div>
       </div>
 
+      {browser && <div className="p-3 text-xs" style={{color:"var(--text-secondary)"}}>
+        <TaskForm /> Keep this tab open. Missed tasks run on return. Switch off to cancel.
+      </div>}
       {/* Job list */}
       <div className="flex-1 overflow-y-auto">
         {loading ? (

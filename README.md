@@ -1,8 +1,54 @@
 # General Purpose Assistant
 
-Ai assistant with a streaming chat UI, tool usage, scheduler automation, and persistent workspace memory. For experimental and educational purpose.
+**[Open Nexus in your browser](https://general-purpose-assistant.vercel.app/)** · No signup, API key or installation.
 
-## What This Project Includes
+Nexus combines streaming chat, checkpoint history, a file workspace and scheduled jobs. The browser build uses the original Next.js pages, React components and styling. It runs a small text model on the visitor’s CPU. The private installation retains FastAPI, DeepAgents, LangGraph and the original provider integrations.
+
+## Try the browser workflow
+
+1. Open **Sandbox**, select `notes.txt`, edit the text, save and reload. **Pull** refreshes this browser’s file list. You can also upload, download and remove text files.
+2. Open **Scheduler** and select **+ New task**. Type a reminder and save it for ten seconds from now. Expand the row to edit it. Reload, reopen Scheduler and select **Complete** when due. Switch a job off to cancel it. Expand it to inspect run history.
+3. For **Action**, choose **Run AI prompt**. Try “Write a short invitation to a picnic in the park.” Leave the tab open. The result appears in chat and the job’s run history.
+4. Ask “Explain why a rainbow appears after rain in two sentences.” Try **Edit**, **Regenerate** and **History**. Select a checkpoint to restore that conversation state. **New chat** clears the current thread. **Reset** clears this browser’s jobs, files, chat and checkpoints and restores the starter files. Cached runtime assets can remain.
+
+The clean Chrome check on the public URL covered file editing, timed reminders, cancellation, schedule import, an offline failure followed by a real AI retry, chat, checkpoint restore and reset. The model drafted an invitation but stopped mid-sentence. Its rainbow explanation was inaccurate and exceeded two sentences. Treat generated text as a draft.
+
+## Scope and limits
+
+| Feature | Public browser build | Private installation |
+|---|---|---|
+| Chat | Streaming text, queue, edit, regenerate and checkpoints | Gemini via DeepAgents and LangGraph |
+| Writing and research | Short text and user-supplied excerpts. Check claims independently. | Provider tools and subagents |
+| Sandbox | Browser-only text files. No executable previews. | Workspace files, optional Daytona sandbox |
+| Jobs | Once, interval, five-field cron, active-hour heartbeat and manual runs | APScheduler, agent tools and background jobs while the host runs |
+| Web search and code execution | Unavailable. No credentials, shell, account access or external actions. | Requires trusted local setup and appropriate providers |
+
+- **Model.** [SmolLM2-135M-Instruct](https://huggingface.co/HuggingFaceTB/SmolLM2-135M-Instruct) (Apache 2.0), revision `12fd25f77366fa6b3b4b768ec3050bf629380bac`. Transformers.js 3.8.1 runs 8-bit ONNX weights on one WebAssembly CPU thread. First AI use downloads about 162 MB from the app origin. The build verifies the model SHA-256 and splits it into 33 cacheable parts. Reminders need no model.
+- **Quality.** Use short English prompts. This small model can miss instructions, invent claims or repeat itself. It cannot verify facts or operate tools. Maximum 1,200 characters with text attachments, 320 per scheduled prompt and 80 new tokens per answer. Chat includes up to two preceding messages. Scheduled prompts run independently. Create jobs through Scheduler.
+- **Storage.** Local storage belongs to this site and browser profile. Anyone sharing the profile can see it. Up to 10 checkpoints with 40 messages each, 12 text files (32 KB per upload), 20 jobs and 10 recent runs per job. Clearing site data erases them. Prompts, file contents and jobs stay on the device.
+- **Timing.** One tab owns the queue. Background throttling and sleep can delay runs. No execution or alerts while closed. Overdue jobs run once on return. Interrupted or failed AI jobs retry once after six seconds. Use **Run now** to retry manually. Heartbeat uses local active hours. Cron uses the specified time zone and Sunday as weekday 0. **Reload** imports new IDs from the narrow `cron/schedule.md` format shown below.
+- **Resources.** Use a recent browser with Web Locks, WebAssembly SIMD, storage enabled and several hundred MB of free memory. Cache eviction can require another download. Reopening the public site offline is not guaranteed. Vercel Hobby quotas apply to builds and bandwidth. No inference API billing.
+
+## Build the browser edition locally
+
+Use Node.js 22.18+ and Python 3. The build downloads public model assets and licenses. Run these commands from the repository root.
+
+```powershell
+cd frontend
+npm ci --ignore-scripts
+node --test --test-concurrency=1 portfolio/schedule.test.mjs
+npm run build:browser
+# Substitute the exact output directory printed at the end of the build.
+python -m http.server 4173 --bind 127.0.0.1 --directory .nexus-build-XXXXXX/out
+```
+
+Open [localhost:4173](http://localhost:4173/). Keep the generated folder for offline local use. The browser build copies only the page sources, components and build configuration into a fresh directory. It excludes the Next API proxy, the Python backend, service keys and runtime workspace.
+
+With Playwright available to Node and Chrome installed, run `node portfolio/check.cjs http://localhost:4173/` in a second terminal from `frontend`. The test uses a disposable browser profile and temporarily disconnects that profile to test retries. For Vercel, stage only the frontend sources without the API folder, secrets or local outputs. Use `portfolio/vercel.json` as the staging root configuration. Only `browser-dist` is served.
+
+## Full local application
+
+Keep the full application on a trusted machine. Its tools may read or modify files, execute code and contact external services. The original Gemini, search and optional sandbox integrations require separate credentials and may incur charges. The public demo never calls them.
 
 - FastAPI backend powered by DeepAgents and LangGraph
 - Next.js frontend with SSE-based streaming chat experience
@@ -39,6 +85,7 @@ For a backend-first architecture walkthrough, see [ARCHITECTURE.md](ARCHITECTURE
 |- frontend/
 |  |- app/                  # Next.js App Router + backend proxy route
 |  |- components/           # chat/scheduler UI
+|  |- portfolio/            # on-device runtime, export and browser tests
 |  |- package.json
 |  \- README.md
 |- ARCHITECTURE.md
@@ -70,6 +117,7 @@ Create backend/.env:
 ```env
 GOOGLE_API_KEY=your_google_api_key
 TAVILY_API_KEY=your_tavily_api_key
+HOST=127.0.0.1
 # Optional: enable Daytona sandbox mode
 DAYTONA_API_KEY=
 ```
@@ -189,7 +237,9 @@ Notification stream emits scheduler and server-push events such as:
 
 ## Scheduler Notes
 
-Scheduler jobs are managed in memory and reset on backend restart.
+Run a single backend process. The API stores thread checkpoints in `backend/.local/threads.db` and scheduler definitions and run history in `backend/.local/schedule.db`. Protect both SQLite files as private data. The file workspace stays separate. Existing in-memory sessions have no prior disk snapshot to import.
+
+The scheduler registers enabled jobs on startup. Interval timers restart from startup and missed recurring runs are not backfilled. Scheduled one-shots disable at dispatch. A restart marks interrupted runs as errors instead of repeating tool calls. Review side effects before a manual rerun. Jobs imported from the schedule file can return if their definitions remain there.
 
 Job types:
 
@@ -216,6 +266,7 @@ Run backend tests:
 ```powershell
 cd backend
 uv run python test_scheduler.py
+uv run python test_local_storage.py
 ```
 
 Build frontend for production:

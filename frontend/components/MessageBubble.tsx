@@ -135,14 +135,15 @@ export default function MessageBubble({
                 ? "rounded-2xl rounded-tr-sm px-4 py-3 max-w-[88%] text-[var(--text)]"
                 : "w-full rounded-2xl rounded-tl-sm px-4 py-3"
             }`}
-            style={{ fontSize: "15px" }}
             style={
               isUser
                 ? {
+                    fontSize: "15px",
                     background: "var(--surface-elevated)",
                     border: "1px solid var(--border-bright)",
                   }
                 : {
+                    fontSize: "15px",
                     background: "var(--surface)",
                     border: "1px solid var(--border)",
                   }
@@ -155,6 +156,8 @@ export default function MessageBubble({
             ) : (
               <div className="prose">
                 <ReactMarkdown
+                  disallowedElements={process.env.NEXT_PUBLIC_PORTFOLIO === "1" ? ["img", "a"] : undefined}
+                  unwrapDisallowed
                   remarkPlugins={[remarkGfm]}
                   components={{
                     code({ className, children, ...props }) {
@@ -281,8 +284,8 @@ function ThinkingPanel({ content, isStreaming }: { content?: string; isStreaming
       {open && (
         <div
           className="ml-3 pl-3 rounded-r-lg p-2.5 leading-relaxed whitespace-pre-wrap break-words"
-        style={{ fontSize: "13px" }}
           style={{
+            fontSize: "13px",
             borderLeft: "2px solid rgba(200, 152, 48, 0.3)",
             background: "var(--yellow-dim)",
             color: "rgba(220, 226, 240, 0.55)",

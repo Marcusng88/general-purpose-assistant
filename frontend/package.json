@@ -5,12 +5,18 @@
   "scripts": {
     "dev": "next dev",
     "build": "next build",
+    "build:browser": "node portfolio/build.mjs",
     "start": "next start",
     "lint": "next lint"
   },
   "dependencies": {
+    "@fontsource-variable/jetbrains-mono": "6.0.1",
+    "@fontsource-variable/outfit": "6.0.0",
+    "@fontsource-variable/syne": "6.0.0",
+    "@huggingface/transformers": "3.8.1",
     "@types/react-syntax-highlighter": "^15.5.13",
-    "next": "15.2.0",
+    "croner": "11.2.1",
+    "next": "15.5.31",
     "react": "^19.0.0",
     "react-dom": "^19.0.0",
     "react-markdown": "^9.0.1",

@@ -1,6 +1,6 @@
-"""Scheduler control plane backed by in-memory storage.
+"""Scheduler control plane with optional local SQLite persistence.
 
-Jobs and run history are kept in memory (reset on restart).
+The API enables persistence. Standalone instances default to memory.
 Exposes a clean async API consumed by the /scheduler/* REST endpoints.
 """
 
@@ -8,6 +8,7 @@ import asyncio
 import json
 import logging
 import re
+import sqlite3
 import uuid
 from datetime import datetime, timezone
 from pathlib import Path
@@ -136,13 +137,15 @@ def _build_trigger(job_def: dict):
 # ── SchedulerService ──────────────────────────────────────────────────────────
 
 class SchedulerService:
-    def __init__(self, agent: Any, backend: Any = None, sandbox_home: str | None = None):
+    def __init__(self, agent: Any, backend: Any = None, sandbox_home: str | None = None,
+                 *, database: Path | None = None):
         self._agent = agent
         self._backend = backend
         self._sandbox_home = sandbox_home
         self._scheduler = None
         self._last_heartbeat: str | None = None
-        # In-memory storage
+        self._database = database
+        self._db: sqlite3.Connection | None = None
         self._jobs: dict[str, dict] = {}
         self._runs: list[dict] = []
         self._run_counter: int = 0
@@ -155,9 +158,12 @@ class SchedulerService:
     async def start(self) -> None:
         from apscheduler.schedulers.asyncio import AsyncIOScheduler
 
+        if self._database:
+            self._restore()
         await self._seed_heartbeat()
         await self._sync_schedule_md_from_sandbox()
         self._import_schedule_md()
+        self._save_jobs()
 
         self._heartbeat_sem = asyncio.Semaphore(1)
         self._cron_sem = asyncio.Semaphore(3)
@@ -178,6 +184,9 @@ class SchedulerService:
         if self._scheduler and self._scheduler.running:
             self._scheduler.shutdown(wait=False)
             log.info("[scheduler_service] Stopped.")
+        if self._db:
+            self._db.close()
+            self._db = None
 
     # ── Public API ────────────────────────────────────────────────────────────
 
@@ -194,6 +203,7 @@ class SchedulerService:
             job_def["trigger_config"] = json.dumps(tc)
 
         self._jobs[job_def["id"]] = dict(job_def)
+        self._save_jobs()
 
         if job_def.get("enabled", 1):
             try:
@@ -206,6 +216,7 @@ class SchedulerService:
 
     async def remove_job(self, job_id: str) -> None:
         self._jobs.pop(job_id, None)
+        self._save_jobs()
         self._unregister_job(job_id)
         await self._broadcast({"type": "scheduler_update", "event": "job_removed", "job_id": job_id})
 
@@ -223,6 +234,7 @@ class SchedulerService:
             merged["trigger_config"] = json.dumps(tc)
 
         self._jobs[job_id] = merged
+        self._save_jobs()
 
         self._unregister_job(job_id)
         if merged.get("enabled", 1):
@@ -267,6 +279,7 @@ class SchedulerService:
     async def reload_from_file(self) -> dict:
         await self._sync_schedule_md_from_sandbox()
         imported, skipped = self._import_schedule_md()
+        self._save_jobs()
         registered_ids = {j.id for j in (self._scheduler.get_jobs() if self._scheduler else [])}
         for job in self._jobs.values():
             aps_id = self._apscheduler_job_id(job["id"])
@@ -371,6 +384,8 @@ class SchedulerService:
         else:
             await sem.acquire()
 
+        if job_type == "oneshot" and not manual and job_id in self._jobs:
+            self._jobs[job_id]["enabled"] = 0
         run_id = self._record_run_start(job_id)
         await self._broadcast({"type": "scheduler_update", "event": "job_started", "job_id": job_id})
         thread_id = f"{job_type}:{job_id}:{uuid.uuid4().hex[:8]}"
@@ -465,7 +480,39 @@ class SchedulerService:
 
         return content
 
-    # ── In-memory storage helpers ─────────────────────────────────────────────
+    # ── Single-process storage helpers ──────────────────────────────────────
+
+    def _restore(self) -> None:
+        db = self._db = sqlite3.connect(self._database)
+        db.execute("CREATE TABLE IF NOT EXISTS schedule (id INTEGER PRIMARY KEY, jobs TEXT)")
+        db.execute("CREATE TABLE IF NOT EXISTS runs (id INTEGER PRIMARY KEY, data TEXT)")
+        row = db.execute("SELECT jobs FROM schedule WHERE id=1").fetchone()
+        if row:
+            self._jobs = json.loads(row[0])
+        self._runs = [json.loads(r[0]) for r in db.execute("SELECT data FROM runs ORDER BY id")]
+        for run in self._runs:
+            self._run_counter = run["id"]
+            if run["status"] == "running":
+                # Never replay an interrupted local tool call with possible side effects.
+                self._record_run_finish(run["id"], "error", "Interrupted by restart", None)
+            elif run["job_id"] == "heartbeat" and run["status"] == "ok":
+                self._last_heartbeat = run["finished_at"]
+
+    def _save_jobs(self) -> None:
+        if self._db:
+            with self._db:
+                self._db.execute("INSERT OR REPLACE INTO schedule VALUES (1, ?)",
+                                 (json.dumps(self._jobs),))
+
+    def _save_run(self, run: dict) -> None:
+        if self._db:
+            with self._db:
+                self._db.execute("INSERT OR REPLACE INTO runs VALUES (?, ?)",
+                                 (run["id"], json.dumps(run)))
+                if run["status"] == "running":
+                    # Persist one-shot consumption and its start together.
+                    self._db.execute("INSERT OR REPLACE INTO schedule VALUES (1, ?)",
+                                     (json.dumps(self._jobs),))
 
     def _record_run_start(self, job_id: str) -> int:
         self._run_counter += 1
@@ -480,6 +527,7 @@ class SchedulerService:
             "output": None,
         }
         self._runs.append(run)
+        self._save_run(run)
         return self._run_counter
 
     def _record_run_finish(
@@ -491,6 +539,7 @@ class SchedulerService:
                 run["status"] = status
                 run["error"] = error
                 run["output"] = output
+                self._save_run(run)
                 break
 
     def _import_schedule_md(self) -> tuple[int, int]:

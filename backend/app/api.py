@@ -1,10 +1,11 @@
 """FastAPI application factory."""
 
 from contextlib import asynccontextmanager
+from pathlib import Path
 
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
-from langgraph.checkpoint.memory import MemorySaver
+from langgraph.checkpoint.sqlite.aio import AsyncSqliteSaver
 
 from config import get_settings
 
@@ -15,18 +16,21 @@ settings = get_settings()
 async def lifespan(app: FastAPI):
     from agents.agent import build_agent, DAYTONA_BACKEND, USING_SANDBOX, SANDBOX_HOME
     from services.scheduler_manager import start_scheduler, stop_scheduler, get_service
-    checkpointer = MemorySaver()
-    agent = build_agent(checkpointer)
-    app.state.agent = agent
-    # Workspace routes use the raw Daytona backend (or None in local mode)
-    app.state.backend = DAYTONA_BACKEND
-    app.state.using_sandbox = USING_SANDBOX
-    app.state.sandbox_home = SANDBOX_HOME
-    # cron/schedule.md is now always local — pass no backend to scheduler
-    await start_scheduler(agent, backend=None, sandbox_home=None)
-    app.state.scheduler = get_service()
-    yield
-    await stop_scheduler()
+    data = Path(__file__).resolve().parents[1] / ".local"
+    data.mkdir(exist_ok=True)
+    async with AsyncSqliteSaver.from_conn_string(str(data / "threads.db")) as checkpointer:
+        agent = build_agent(checkpointer)
+        app.state.agent = agent
+        app.state.backend = DAYTONA_BACKEND
+        app.state.using_sandbox = USING_SANDBOX
+        app.state.sandbox_home = SANDBOX_HOME
+        # Keep the scheduler database outside the agent's file workspace.
+        await start_scheduler(agent, database=data / "schedule.db")
+        app.state.scheduler = get_service()
+        try:
+            yield
+        finally:
+            await stop_scheduler()
 
 
 app = FastAPI(title="General Purpose Assistant API", lifespan=lifespan)

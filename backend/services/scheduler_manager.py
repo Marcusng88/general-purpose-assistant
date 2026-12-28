@@ -1,17 +1,19 @@
 """Scheduler manager — thin shim that delegates lifecycle to SchedulerService."""
 
 from typing import Any
+from pathlib import Path
 
 _service = None
 
 
 async def start_scheduler(
-    agent: Any, backend: Any = None, sandbox_home: str | None = None
+    agent: Any, backend: Any = None, sandbox_home: str | None = None,
+    *, database: Path | None = None,
 ) -> None:
     global _service
     from services.scheduler_service import SchedulerService
 
-    _service = SchedulerService(agent, backend, sandbox_home)
+    _service = SchedulerService(agent, backend, sandbox_home, database=database)
     await _service.start()
 
 

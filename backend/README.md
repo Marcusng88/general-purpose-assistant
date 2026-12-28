@@ -41,7 +41,7 @@ backend/
 |  \- *.py                     # request/response models
 |- services/
 |  |- streaming.py             # LangGraph events -> SSE events
-|  |- scheduler_service.py     # APScheduler + in-memory control plane
+|  |- scheduler_service.py     # APScheduler + local SQLite persistence
 |  |- scheduler_manager.py     # service lifecycle helpers
 |  |- notifications.py         # pub/sub queues for SSE clients
 |  \- sandbox.py              # local vs Daytona backend setup
@@ -115,7 +115,7 @@ Notes:
 On startup, the app lifespan initializes:
 
 - Agent graph via agents/agent.py build_agent()
-- In-memory LangGraph checkpointer for thread checkpoints
+- AsyncSqliteSaver for thread checkpoints in `.local/threads.db`
 - Scheduler service (started automatically)
 
 The scheduler imports definitions from:
@@ -257,8 +257,10 @@ uv run python test_scheduler.py
 	- Verify TAVILY_API_KEY.
 - Scheduler job definitions changed but no runtime update:
 	- Call POST /scheduler/reload.
-- Scheduler state lost after restart:
-	- Expected; jobs and run history are currently in memory.
+- Missing jobs after restart
+	- Check that the same single backend process can read and write `.local/schedule.db`.
+	- Job definitions and run history persist locally. Interval timing starts again on restart.
+	- The scheduler marks interrupted runs as errors. Check for side effects before rerunning.
 - Sandbox behavior not active:
 	- Check DAYTONA_API_KEY is set before backend startup.
 

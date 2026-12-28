@@ -2,6 +2,10 @@
 
 Next.js frontend for the General Purpose Assistant. It provides a streaming chat interface, scheduler control panel, workspace file browser/editor, and notification banners.
 
+**[Open the public Nexus app](https://general-purpose-assistant.vercel.app/)**. The browser edition uses these same components with a local WebAssembly worker, browser storage and a tab-based scheduler. It excludes the API proxy and private tool runtime. See the [browser instructions and limits](../README.md#scope-and-limits) before building with `npm run build:browser`.
+
+The rest of this document covers the full local frontend with FastAPI.
+
 ## Highlights
 
 - Streaming assistant chat over SSE

@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { browser, chat, checkpoint, clearChat, request, reset, restore, start, threadKey } from "../portfolio/runtime";
 import SchedulerPanel from "./SchedulerPanel";
 import MessageBubble, {
   type Artifact,
@@ -14,7 +15,7 @@ import { okaidia } from "react-syntax-highlighter/dist/esm/styles/prism";
 /* ── Constants ──────────────────────────────────────────────── */
 
 const BACKEND_URL = "/api";
-const THREAD_KEY = "gpa_thread_id";
+const THREAD_KEY = threadKey;
 const SUBAGENT_NAMES = new Set(["research_agent", "code_agent", "writing_agent"]);
 
 const EXT_TO_LANG: Record<string, string> = {
@@ -139,8 +140,17 @@ export default function ChatInterface() {
   const pendingReasoningRef = useRef("");
   const rafIdRef = useRef(0);
 
+  const [modelStatus, setModelStatus] = useState("SmolLM2 · ~162 MB on first use");
+  const [owner, setOwner] = useState(!browser);
+  const latest = useRef<Message[]>([]);
+  latest.current = messages;
+  useEffect(() => {
+    if (browser && owner && !isStreaming) checkpoint(messages);
+  }, [messages, owner, isStreaming]);
+
   /* ── bootstrap: restore thread from localStorage ── */
   useEffect(() => {
+    if (browser) return;
     const saved = localStorage.getItem(THREAD_KEY);
     if (saved) setThreadId(saved);
   }, []);
@@ -153,16 +163,17 @@ export default function ChatInterface() {
 
   /* ── persistent SSE channel for heartbeat / cron push notifications ── */
   useEffect(() => {
-    const es = new EventSource(`${BACKEND_URL}/notifications/stream`);
-    es.onmessage = (e) => {
+    const receive = (e: { data: string }) => {
       try {
         const data = JSON.parse(e.data);
+        if (browser && data.type === "model") setModelStatus(data.message);
         if (data.type === "notification" && data.message) {
           const id = ++notifIdRef.current;
           setNotifications((prev) => [...prev, { id, source: data.source ?? "system", message: data.message }]);
         }
         if (data.type === "scheduler_result" && data.content) {
           // Inject scheduled job output as a chat message pair
+          if (browser && !threadIdRef.current) setThreadId(crypto.randomUUID());
           const label = `⏰ Scheduled: ${data.source ?? "job"}`;
           setMessages((prev) => [
             ...prev,
@@ -175,6 +186,26 @@ export default function ChatInterface() {
         }
       } catch { /* ignore malformed events */ }
     };
+    if (browser) {
+      if (!navigator.locks) {
+        setModelStatus("Open over HTTPS in a browser with Web Locks.");
+        return;
+      }
+      let disposed = false;
+      let release: (() => void) | undefined;
+      let stop: (() => void) | undefined;
+      navigator.locks.request("nexus.queue", async () => {
+        if (disposed) return;
+        setThreadId(localStorage.getItem(THREAD_KEY));
+        setMessages(restore());
+        stop = start(event => receive({ data: JSON.stringify(event) }));
+        setOwner(true);
+        await new Promise<void>(resolve => { release = resolve; });
+      }).catch(() => setModelStatus("Enable browser storage to use Nexus."));
+      return () => { disposed = true; stop?.(); release?.(); };
+    }
+    const es = new EventSource(`${BACKEND_URL}/notifications/stream`);
+    es.onmessage = receive;
     return () => es.close();
   }, []);
 
@@ -182,7 +213,7 @@ export default function ChatInterface() {
   useEffect(() => {
     if (isStreaming) return;
     if (showSandbox) {
-      fetch(`${BACKEND_URL}/workspace`)
+      request(`${BACKEND_URL}/workspace`)
         .then((r) => r.json())
         .then((d) => setSandboxFiles(d.files ?? []))
         .catch(() => {});
@@ -596,7 +627,7 @@ export default function ChatInterface() {
   const sendMessage = useCallback(
     async (
       text: string,
-      opts?: { checkpointId?: string; skipQueue?: boolean; attachments?: AttachmentItem[]; displayText?: string }
+      opts?: { checkpointId?: string; skipQueue?: boolean; context?: Message[]; attachments?: AttachmentItem[]; displayText?: string }
     ) => {
       if (!text.trim() && !opts?.attachments?.length) return;
 
@@ -625,7 +656,9 @@ export default function ChatInterface() {
       ]);
 
       try {
-        const response = await fetch(`${BACKEND_URL}/chat`, {
+        const response = browser
+          ? chat(text, opts?.context ?? latest.current, opts?.attachments)
+          : await request(`${BACKEND_URL}/chat`, {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({
@@ -684,6 +717,11 @@ export default function ChatInterface() {
   const handleChatFileSelect = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const files = Array.from(e.target.files ?? []);
     if (!files.length) return;
+    if (browser && files.some(f => f.size > 4800 || !(f.type.startsWith("text/") || TEXT_EXTS.has(f.name.split(".").pop()?.toLowerCase() || "")))) {
+      alert("Attach short text files only. The total input limit is 1,200 characters.");
+      e.target.value = "";
+      return;
+    }
     const next = await Promise.all(
       files.map(async (f) => {
         const ext = f.name.split(".").pop()?.toLowerCase() ?? "";
@@ -712,7 +750,7 @@ export default function ChatInterface() {
 
   const handleSandboxPull = async () => {
     try {
-      const res = await fetch(`${BACKEND_URL}/workspace`);
+      const res = await request(`${BACKEND_URL}/workspace`);
       const data = await res.json();
       setSandboxFiles(data.files ?? []);
     } catch { /* ignore */ }
@@ -724,8 +762,8 @@ export default function ChatInterface() {
     const formData = new FormData();
     files.forEach((f) => formData.append("files", f));
     try {
-      await fetch(`${BACKEND_URL}/workspace/upload`, { method: "POST", body: formData });
-      const res = await fetch(`${BACKEND_URL}/workspace`);
+      await request(`${BACKEND_URL}/workspace/upload`, { method: "POST", body: formData });
+      const res = await request(`${BACKEND_URL}/workspace`);
       const data = await res.json();
       setSandboxFiles(data.files ?? []);
     } catch { /* ignore */ }
@@ -739,6 +777,10 @@ export default function ChatInterface() {
     const text = input.trim();
     if (!text && attachedFiles.length === 0) return;
     if (hasInterrupt) return;
+    if (browser && text.length + attachedFiles.reduce((sum,f) => sum + f.content.length + 1,0) > 1200) {
+      alert("Limit the prompt and attachments to 1,200 characters.");
+      return;
+    }
 
     setInput("");
     if (textareaRef.current) textareaRef.current.style.height = "auto";
@@ -785,9 +827,14 @@ export default function ChatInterface() {
   const handleEdit = (messageId: string, newContent: string) => {
     const idx = messages.findIndex((m) => m.id === messageId);
     if (idx === -1) return;
+    if (browser) {
+      const edited = window.prompt("Edit your message and regenerate", newContent);
+      if (!edited?.trim() || edited.length > 1200) return;
+      newContent = edited.trim();
+    }
     // Drop everything from this message onward and resend
     setMessages((prev) => prev.slice(0, idx));
-    sendMessage(newContent, { skipQueue: true });
+    sendMessage(newContent, { skipQueue: true, context: messages.slice(0,idx) });
   };
 
   /* ─────────────────────────────────────────────────────────────
@@ -799,7 +846,7 @@ export default function ChatInterface() {
     const prev = messages[idx - 1];
     if (prev.role !== "user") return;
     setMessages((msgs) => msgs.slice(0, idx - 1));
-    sendMessage(prev.content, { skipQueue: true });
+    sendMessage(prev.content, { skipQueue: true, context: messages.slice(0,idx-1) });
   };
 
   /* ─────────────────────────────────────────────────────────────
@@ -826,7 +873,7 @@ export default function ChatInterface() {
     setIsStreaming(true);
 
     try {
-      const response = await fetch(`${BACKEND_URL}/resume`, {
+      const response = await request(`${BACKEND_URL}/resume`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ thread_id: tid, decision }),
@@ -868,7 +915,7 @@ export default function ChatInterface() {
     const tid = threadIdRef.current;
     if (!tid) return;
     try {
-      const res = await fetch(`${BACKEND_URL}/threads/${tid}/history`);
+      const res = await request(`${BACKEND_URL}/threads/${tid}/history`);
       const json = await res.json();
       setThreadHistory(json.history ?? []);
     } catch {
@@ -881,6 +928,10 @@ export default function ChatInterface() {
      Time travel — fork execution from a past checkpoint
   ───────────────────────────────────────────────────────────── */
   const handleTimeTravel = (checkpointId: string) => {
+    if (browser) {
+      if (!isStreaming) { setMessages(restore(checkpointId)); setShowHistory(false); }
+      return;
+    }
     setMessages([]);
     setShowHistory(false);
     // Re-invoke the graph from the selected checkpoint with no new input
@@ -898,7 +949,7 @@ export default function ChatInterface() {
     isStreamingRef.current = true;
     setIsStreaming(true);
 
-    fetch(`${BACKEND_URL}/time-travel`, {
+    request(`${BACKEND_URL}/time-travel`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
@@ -937,7 +988,7 @@ export default function ChatInterface() {
   const loadSandbox = async () => {
     if (showSandbox) { setShowSandbox(false); return; }
     try {
-      const res = await fetch(`${BACKEND_URL}/workspace`);
+      const res = await request(`${BACKEND_URL}/workspace`);
       const data = await res.json();
       setSandboxFiles(data.files ?? []);
     } catch {
@@ -954,7 +1005,7 @@ export default function ChatInterface() {
       return;
     }
     try {
-      const res = await fetch(`${BACKEND_URL}/workspace/content?path=${encodeURIComponent(file.path)}`);
+      const res = await request(`${BACKEND_URL}/workspace/content?path=${encodeURIComponent(file.path)}`);
       const text = await res.text();
       setSandboxModal({ kind: "file", ...file, content: text, isEditing: false, editContent: text });
     } catch {
@@ -968,7 +1019,7 @@ export default function ChatInterface() {
 
   const deleteSandboxFile = async (e: React.MouseEvent, file: { path: string; name: string }) => {
     e.stopPropagation();
-    await fetch(`${BACKEND_URL}/workspace/content?path=${encodeURIComponent(file.path)}`, { method: "DELETE" });
+    await request(`${BACKEND_URL}/workspace/content?path=${encodeURIComponent(file.path)}`, { method: "DELETE" });
     setSandboxFiles((prev) => prev.filter((f) => f.path !== file.path));
     if (sandboxModal?.kind === "file" && sandboxModal.path === file.path) setSandboxModal(null);
   };
@@ -976,7 +1027,8 @@ export default function ChatInterface() {
   const saveEditedFile = async () => {
     if (!sandboxModal || sandboxModal.kind !== "file") return;
     const { path, editContent } = sandboxModal;
-    await fetch(`${BACKEND_URL}/workspace/content?path=${encodeURIComponent(path)}`, {
+    if (browser && editContent.length > 32000) return alert("Maximum 32,000 characters.");
+    await request(`${BACKEND_URL}/workspace/content?path=${encodeURIComponent(path)}`, {
       method: "PUT",
       body: editContent,
       headers: { "Content-Type": "text/plain" },
@@ -986,6 +1038,11 @@ export default function ChatInterface() {
 
   /* ── New chat ── */
   const handleNewChat = () => {
+    if (browser) {
+      if (isStreaming || !confirm("Start a new chat and clear this thread and its checkpoints?")) return;
+      clearChat();
+      setNotifications([]);
+    }
     setMessages([]);
     setThreadId(null);
     setHasInterrupt(false);
@@ -1005,7 +1062,8 @@ export default function ChatInterface() {
   );
 
   return (
-    <><div className="flex flex-col h-screen" style={{ background: "var(--bg)" }}>
+    <><div className={browser ? "flex flex-col h-[100dvh] nexus-browser" : "flex flex-col h-screen"} style={{ background: "var(--bg)" }}>
+      {browser && !owner && <div className="queue-lock">{modelStatus.startsWith("Smol") ? "Waiting for workspace. Close any other Nexus tab." : modelStatus}</div>}
       {/* ── Header ── */}
       <header
         className="header-accent relative flex items-center justify-between px-5 py-3 shrink-0"
@@ -1033,7 +1091,7 @@ export default function ChatInterface() {
         </div>
         <div className="flex items-center gap-1.5">
           <button
-            onClick={loadSandbox}
+            onClick={() => { if (browser && !showSandbox) { setShowScheduler(false); setShowHistory(false); } void loadSandbox(); }}
             title="Sandbox — workspace files and chat artifacts"
             className="btn-ghost"
             style={showSandbox ? { color: "var(--teal)", borderColor: "rgba(59,157,173,0.4)", background: "var(--teal-dim)" } : {}}
@@ -1041,7 +1099,7 @@ export default function ChatInterface() {
             Sandbox
           </button>
           <button
-            onClick={() => setShowScheduler((s) => !s)}
+            onClick={() => { if (browser) { setShowSandbox(false); setShowHistory(false); } setShowScheduler((s) => !s); }}
             title="Scheduler — manage scheduled jobs"
             className="btn-ghost"
             style={showScheduler ? { color: "var(--teal)", borderColor: "rgba(59,157,173,0.4)", background: "var(--teal-dim)" } : {}}
@@ -1050,7 +1108,7 @@ export default function ChatInterface() {
           </button>
           {threadId && (
             <button
-              onClick={loadHistory}
+              onClick={() => { if (browser) { setShowScheduler(false); setShowSandbox(false); } void loadHistory(); }}
               title="Time travel — view checkpoint history"
               className="btn-ghost"
             >
@@ -1065,6 +1123,17 @@ export default function ChatInterface() {
           </button>
         </div>
       </header>
+      {browser && <div className="browser-strip">
+        <span role="status">{modelStatus}</span>
+        <details><summary>Browser limits</summary>
+          <div>SmolLM2-135M runs here on one CPU thread. Use short English text. Answers can be wrong or cut off.
+          This browser saves chat, checkpoints, text files and jobs. Use Scheduler to manage tasks. Keep one tab open.
+          Missed jobs run once on return. Failed or interrupted jobs retry once. Offline reload is not guaranteed.
+          Live search, external research, code execution and remote tools require the private setup.
+          <br/><a href="/apache.txt" target="_blank" rel="noreferrer">Model and Transformers.js license</a> · <a href="/onnx.txt" target="_blank" rel="noreferrer">ONNX license</a></div>
+        </details>
+        <button onClick={reset}>Reset</button>
+      </div>}
 
       {/* ── Heartbeat / cron notifications ── */}
       {notifications.length > 0 && (
@@ -1124,9 +1193,9 @@ export default function ChatInterface() {
                 <button
                   onClick={async () => {
                     if (!window.confirm("Clear all files in the sandbox? This cannot be undone.")) return;
-                    await fetch(`${BACKEND_URL}/workspace/sandbox/clear`, { method: "POST" });
+                    await request(`${BACKEND_URL}/workspace/sandbox/clear`, { method: "POST" });
                     try {
-                      const res = await fetch(`${BACKEND_URL}/workspace`);
+                      const res = await request(`${BACKEND_URL}/workspace`);
                       const data = await res.json();
                       setSandboxFiles(data.files ?? []);
                     } catch { setSandboxFiles([]); }
@@ -1141,7 +1210,7 @@ export default function ChatInterface() {
                 </button>
                 <button
                   onClick={handleSandboxPull}
-                  title="Pull latest files from sandbox to local"
+                  title={browser ? "Refresh this browser’s file list" : "Pull latest files from sandbox to local"}
                   className="text-[11px] px-2 py-0.5 rounded transition-colors"
                   style={{ color: "var(--accent)", border: "1px solid rgba(232,151,58,0.35)", fontFamily: "var(--font-display)" }}
                   onMouseEnter={e => { (e.currentTarget as HTMLElement).style.background = "var(--accent-dim)"; }}
@@ -1169,7 +1238,7 @@ export default function ChatInterface() {
                 <button
                   onClick={async () => {
                     try {
-                      const res = await fetch(`${BACKEND_URL}/workspace`);
+                      const res = await request(`${BACKEND_URL}/workspace`);
                       const data = await res.json();
                       setSandboxFiles(data.files ?? []);
                     } catch { /* ignore */ }
@@ -1246,7 +1315,7 @@ export default function ChatInterface() {
                       fontFamily: "var(--font-display)",
                     }}
                   >
-                    PC Files
+                    {browser ? "Browser files · text only" : "PC Files"}
                   </div>
                   {sandboxFiles.map((file) => {
                     const ext = file.name.split(".").pop()?.toLowerCase() ?? "";
@@ -1416,8 +1485,8 @@ export default function ChatInterface() {
                   className="text-center leading-relaxed animate-fade-up"
                   style={{ color: "var(--text-secondary)", animationDelay: "0.1s", fontSize: "15px" }}
                 >
-                  Multi-agent AI with web search, code execution,
-                  deep research &amp; writing capabilities.
+                  {browser ? "Chat, write and schedule prompts on this device." :
+                    "Multi-agent AI with web search, code execution, deep research & writing capabilities."}
                 </p>
 
                 {/* Capability cards */}
@@ -1425,31 +1494,32 @@ export default function ChatInterface() {
                   {[
                     {
                       label: "Web Search",
-                      hint: "Search for current info",
+                      hint: browser ? "Private setup only" : "Search for current info",
                       icon: "⊕",
                       prompt: "Search the web for the latest AI news",
                     },
                     {
                       label: "Run Code",
-                      hint: "Write & execute Python",
+                      hint: browser ? "Private setup only" : "Write & execute Python",
                       icon: "◧",
                       prompt: "Write and run a Python script that prints a Fibonacci sequence",
                     },
                     {
                       label: "Research",
-                      hint: "Deep research with citations",
+                      hint: browser ? "Use attached text" : "Deep research with citations",
                       icon: "◈",
-                      prompt: "Research the history of large language models",
+                      prompt: browser ? "Summarize this text in one sentence: " : "Research the history of large language models",
                     },
                     {
                       label: "Writing",
                       hint: "Drafts, emails, reports",
                       icon: "✦",
-                      prompt: "Write a professional email introducing our product",
+                      prompt: browser ? "Write a short invitation to a picnic in the park." : "Write a professional email introducing our product",
                     },
                   ].map((cap) => (
                     <button
                       key={cap.label}
+                      disabled={browser && cap.hint === "Private setup only"}
                       onClick={() => {
                         setInput(cap.prompt);
                         textareaRef.current?.focus();
@@ -1589,6 +1659,7 @@ export default function ChatInterface() {
                   onChange={handleChatFileSelect}
                 />
                 <textarea
+                  maxLength={browser ? 1200 : undefined}
                   ref={textareaRef}
                   value={input}
                   onChange={handleInputChange}
@@ -1692,12 +1763,14 @@ export default function ChatInterface() {
         : sandboxModal.name;
 
       const ext = fileModal ? fileModal.name.split(".").pop()?.toLowerCase() ?? "" : "";
-      const fileUrl = fileModal ? `${BACKEND_URL}/workspace/content?path=${encodeURIComponent(fileModal.path)}` : "";
+      const fileUrl = fileModal ? (browser
+        ? "data:text/plain;charset=utf-8," + encodeURIComponent(fileModal.content)
+        : `${BACKEND_URL}/workspace/content?path=${encodeURIComponent(fileModal.path)}`) : "";
       const isImage = ["png","jpg","jpeg","gif","webp","bmp","ico"].includes(ext);
       const isPdf = ext === "pdf";
 
-      const isSvg = isArtifact ? sandboxModal.artifact_type === "svg" : ext === "svg";
-      const isHtml = isArtifact ? sandboxModal.artifact_type === "html" : ext === "html" || ext === "htm";
+      const isSvg = !browser && (isArtifact ? sandboxModal.artifact_type === "svg" : ext === "svg");
+      const isHtml = !browser && (isArtifact ? sandboxModal.artifact_type === "html" : ext === "html" || ext === "htm");
       const isJson = isFile && ext === "json";
       const canEdit = isFile && !isImage && !isPdf;
 
